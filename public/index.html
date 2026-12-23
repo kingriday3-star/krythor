@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Krythor — Hridoy's Own AI</title>
-<meta name="description" content="Krythor — Hridoy-এর নিজের trainable AI. Chat, voice, image, video.">
+<meta name="description" content="Krythor — Hridoy's own trainable AI. Chat, voice, image, video.">
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/logo.jpg" type="image/jpeg">
@@ -14,7 +14,7 @@
 <header>
   <button id="menuBtn" class="round-icon" aria-label="Menu"><span class="menu-lines"></span><span class="blue-dot"></span></button>
   <div class="center-profile">
-    <button class="avatar-wrap" id="avatarBtn" title="Krythor-কে চাপ দাও, কথা বলবে" aria-label="Krythor কথা বলো">
+    <button class="avatar-wrap" id="avatarBtn" title="Tap Krythor to talk" aria-label="Talk to Krythor">
       <img class="logo-mark" src="/logo.jpg" alt="Krythor logo" width="96" height="96">
     </button>
     <small id="avatarState" class="hidden"></small>
@@ -28,70 +28,70 @@
   <section id="tab-chat" class="panel active">
     <div id="messages" class="messages"></div>
     <div class="composer">
-      <button id="plusBtn" class="composer-plus" title="ছবি বানাও" aria-label="ছবি বানাও">＋</button>
+      <button id="plusBtn" class="composer-plus" title="Make an image" aria-label="Make an image">＋</button>
       <textarea id="chatInput" rows="1" placeholder=""></textarea>
       <button id="micBtn" class="composer-mic" title="Voice input" aria-label="Voice input"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></svg></button>
       <button id="sendBtn" class="send hidden" aria-label="Send">↑</button>
     </div>
-    <label class="voice-toggle hidden"><input type="checkbox" id="speakToggle" checked> 🔊 Krythor voice-এ উত্তর দিবে / Speak replies</label>
+    <label class="voice-toggle hidden"><input type="checkbox" id="speakToggle" checked> 🔊 Speak replies</label>
   </section>
   <section id="tab-image" class="panel">
-    <h2>🎨 ছবি বানাও / Make an image</h2>
-    <p class="hint">কি ছবি চাও বাংলা বা English-এ লিখো। Style আর size বাছো, তারপর Generate। Free-তে বানানো হয়, ১০–৪০ সেকেন্ড লাগতে পারে। Chat-এ “একটা বিড়ালের ছবি বানাও” বললেও হবে।</p>
+    <h2>🎨 Make an image</h2>
+    <p class="hint">Write what image you want, in Bengali or English. Pick a style and size, then Generate. It is free and can take 10–40 seconds. You can also ask in chat.</p>
     <div class="row">
-      <input id="imagePrompt" type="text" placeholder="নদীর পাড়ে সূর্যাস্ত, একটা নৌকা / a robot king in a neon city">
+      <input id="imagePrompt" type="text" placeholder="Sunset by a river, a boat / a robot king in a neon city">
       <button id="imageBtn" class="primary">Generate</button>
     </div>
     <div class="row">
       <select id="imageStyle" aria-label="Style">
-        <option value="realistic">📷 Realistic (আসল ছবির মতো)</option>
+        <option value="realistic">📷 Realistic</option>
         <option value="anime">🌸 Anime</option>
         <option value="cartoon">🐰 Cartoon</option>
         <option value="3d">🧊 3D</option>
         <option value="digital">🖌️ Digital art</option>
         <option value="oil">🖼️ Oil painting</option>
-        <option value="watercolor">💧 Watercolor (জলরং)</option>
+        <option value="watercolor">💧 Watercolor</option>
         <option value="cyberpunk">💜 Cyberpunk / Neon</option>
-        <option value="none">✨ Style ছাড়া</option>
+        <option value="none">✨ No style</option>
       </select>
       <select id="imageSize" aria-label="Size">
         <option value="square">⬛ Square (profile)</option>
-        <option value="portrait">🧍 Portrait (লম্বা)</option>
+        <option value="portrait">🧍 Portrait (tall)</option>
         <option value="landscape">↔️ Landscape (cover)</option>
         <option value="wallpaper">📱 Wallpaper (phone)</option>
         <option value="wide">🎬 Wide (video)</option>
       </select>
     </div>
     <div class="chips" id="imageExamples">
-      <button data-p="মেঘনা নদীতে সূর্যাস্ত, নৌকা আর জেলে">🌅 মেঘনা সূর্যাস্ত</button>
-      <button data-p="সবুজ ধান মাঠ, গ্রামের রাস্তা, তালগাছ, নীল আকাশ">🌾 গ্রাম</button>
-      <button data-p="cute orange cat sitting on a window, sunlight">🐱 বিড়াল</button>
+      <button data-p="sunset on the Meghna river, boat and fisherman">🌅 Meghna sunset</button>
+      <button data-p="green paddy field, village road, palm trees, blue sky">🌾 Village</button>
+      <button data-p="cute orange cat sitting on a window, sunlight">🐱 Cat</button>
       <button data-p="a powerful robot king in a neon city">🤖 Robot king</button>
-      <button data-p="black sports car, night highway, neon lights">🏎️ গাড়ি</button>
-      <button data-p="a girl in red saree in mustard flower field">🌼 সরিষা ক্ষেত</button>
+      <button data-p="black sports car, night highway, neon lights">🏎️ Car</button>
+      <button data-p="a girl in red saree in mustard flower field">🌼 Mustard field</button>
     </div>
     <div class="row">
-      <button id="imageSurprise" class="ghost">🎲 Surprise ছবি</button>
-      <button id="imageAgain" class="ghost hidden">🔁 আরেকটা রকম</button>
+      <button id="imageSurprise" class="ghost">🎲 Surprise image</button>
+      <button id="imageAgain" class="ghost hidden">🔁 Another version</button>
     </div>
     <div id="imageResult" class="result"></div>
   </section>
   <section id="tab-video" class="panel">
-    <h2>🎬 ভিডিও বানাও / Make a video</h2>
-    <p class="hint">Template বাছো, লেখা বসাও, ছবি দাও (একটা বা অনেকগুলা slideshow), effect + সুর বাছো — তারপর ▶ বানাও, শেষে download। Chat-এ “মেঘনা নদীর ভিডিও বানাও” বললেও হবে। সৎ কথা: এটা ছবি নড়ানো animated video, আসল AI video (মানুষ নড়াচড়া করে) না।</p>
+    <h2>🎬 Make a video</h2>
+    <p class="hint">Pick a template, add text and images (one or many for a slideshow), choose an effect and music — then press ▶ Make and download. You can also ask in chat. Honest note: this is an animated image video, not real AI video with moving people.</p>
     <div class="chips" id="videoTemplates">
       <button data-t="sad">💔 Sad</button>
       <button data-t="romantic">💕 Romantic</button>
       <button data-t="birthday">🎂 Birthday</button>
-      <button data-t="eid">🌙 ঈদ</button>
+      <button data-t="eid">🌙 Eid</button>
       <button data-t="motivation">🔥 Motivation</button>
       <button data-t="lyrics">🎵 Lyrics</button>
       <button data-t="business">🛒 Business</button>
       <button data-t="news">📰 News</button>
-      <button data-t="none">✨ Template ছাড়া</button>
+      <button data-t="none">✨ No template</button>
     </div>
-    <div class="row"><input id="videoText" type="text" placeholder="বড় লেখা / Headline" value="KRYTHOR 🔥"></div>
-    <div class="row"><input id="videoSub" type="text" placeholder="ছোট লেখা / Subtitle (optional)"></div>
+    <div class="row"><input id="videoText" type="text" placeholder="Headline" value="KRYTHOR 🔥"></div>
+    <div class="row"><input id="videoSub" type="text" placeholder="Subtitle (optional)"></div>
     <div class="row">
       <select id="videoSize" aria-label="Video size">
         <option value="reel">📱 Reel 9:16 (Facebook/TikTok)</option>
@@ -101,65 +101,65 @@
       <select id="videoEffect" aria-label="Effect">
         <option value="zoomin">🔍 Zoom in</option>
         <option value="zoomout">🔎 Zoom out</option>
-        <option value="pan">↔️ Pan (পাশে সরবে)</option>
-        <option value="rain">🌧️ বৃষ্টি</option>
-        <option value="stars">✨ তারা ঝলমল</option>
+        <option value="pan">↔️ Pan</option>
+        <option value="rain">🌧️ Rain</option>
+        <option value="stars">✨ Twinkling stars</option>
         <option value="confetti">🎉 Confetti</option>
-        <option value="snow">❄️ বরফ</option>
-        <option value="none">✨ Effect ছাড়া</option>
+        <option value="snow">❄️ Snow</option>
+        <option value="none">✨ No effect</option>
       </select>
     </div>
     <div class="row">
       <select id="videoMusic" aria-label="Music">
-        <option value="sad">🎵 দুঃখের সুর</option>
-        <option value="romantic">🎵 নরম সুর</option>
-        <option value="happy">🎵 খুশির সুর</option>
+        <option value="sad">🎵 Sad music</option>
+        <option value="romantic">🎵 Soft music</option>
+        <option value="happy">🎵 Happy music</option>
         <option value="beat">🥁 Beat</option>
-        <option value="none">🔇 সুর ছাড়া</option>
+        <option value="none">🔇 No music</option>
       </select>
       <select id="videoDuration" aria-label="Duration">
-        <option value="4000">⏱️ ৪ সেকেন্ড</option>
-        <option value="6000" selected>⏱️ ৬ সেকেন্ড</option>
-        <option value="10000">⏱️ ১০ সেকেন্ড</option>
-        <option value="15000">⏱️ ১৫ সেকেন্ড</option>
-        <option value="30000">⏱️ ৩০ সেকেন্ড</option>
-        <option value="45000">⏱️ ৪৫ সেকেন্ড</option>
-        <option value="60000">⏱️ ৬০ সেকেন্ড (১ মিনিট)</option>
+        <option value="4000">⏱️ 4 seconds</option>
+        <option value="6000" selected>⏱️ 6 seconds</option>
+        <option value="10000">⏱️ 10 seconds</option>
+        <option value="15000">⏱️ 15 seconds</option>
+        <option value="30000">⏱️ 30 seconds</option>
+        <option value="45000">⏱️ 45 seconds</option>
+        <option value="60000">⏱️ 60 seconds (1 minute)</option>
       </select>
     </div>
     <div class="row">
-      <label class="file-label">🖼️ ছবি বেছে নাও (অনেকগুলা হয়) <input id="videoImage" type="file" accept="image/*" multiple hidden></label>
-      <button id="videoBtn" class="primary">▶ ভিডিও বানাও</button>
+      <label class="file-label">🖼️ Choose images (multiple allowed) <input id="videoImage" type="file" accept="image/*" multiple hidden></label>
+      <button id="videoBtn" class="primary">▶ Make video</button>
       <button id="videoDownload" class="ghost hidden">⬇ Download video</button>
     </div>
     <canvas id="videoCanvas" width="720" height="1280"></canvas>
     <div id="videoResult" class="result"></div>
   </section>
   <section id="tab-train" class="panel">
-    <h2>🧠 Krythor-কে শেখাও / Train Krythor</h2>
-    <p class="hint">শুধু Hridoy-এর জন্য। শেখানো জিনিস Krythor-এর নিজের কাছে save থাকে — ভুলবে না।</p>
-    <div id="adminSetupNote" class="warn hidden">⚠️ Training চালু করতে Render → Environment-এ <b>KRYTHOR_ADMIN_PASS</b> নামে নিজের password বসাও, তারপর deploy দাও। Password কাউকে পাঠিও না।</div>
+    <h2>🧠 Train Krythor</h2>
+    <p class="hint">For Hridoy only. What you teach stays saved with Krythor — it will not forget.</p>
+    <div id="adminSetupNote" class="warn hidden">⚠️ To enable training, set your own password as <b>KRYTHOR_ADMIN_PASS</b> in Render → Environment, then deploy. Never send the password to anyone.</div>
     <div class="row">
       <input id="adminPass" type="password" placeholder="Admin password">
       <button id="adminLoginBtn" class="primary">Unlock</button>
     </div>
     <div id="trainArea" class="hidden">
-      <h3>প্রশ্ন → উত্তর শেখাও</h3>
-      <input id="qaQuestion" type="text" placeholder="প্রশ্ন / Question (একাধিকভাবে লিখতে / দিয়ে আলাদা করো)">
-      <textarea id="qaAnswer" rows="3" placeholder="উত্তর / Answer"></textarea>
-      <button id="qaBtn" class="primary">শেখাও / Teach</button>
-      <h3>Code শেখাও</h3>
-      <input id="codeTitle" type="text" placeholder="Code-এর নাম / Title">
+      <h3>Teach question → answer</h3>
+      <input id="qaQuestion" type="text" placeholder="Question (separate alternatives with /)">
+      <textarea id="qaAnswer" rows="3" placeholder="Answer"></textarea>
+      <button id="qaBtn" class="primary">Teach</button>
+      <h3>Teach code</h3>
+      <input id="codeTitle" type="text" placeholder="Code title">
       <input id="codeLang" type="text" placeholder="Language (html / javascript / python)">
-      <textarea id="codeBody" rows="6" placeholder="Code এখানে বসাও"></textarea>
-      <input id="codeExplain" type="text" placeholder="ব্যাখ্যা / Explanation (optional)">
-      <button id="codeBtn" class="primary">Code শেখাও / Teach code</button>
+      <textarea id="codeBody" rows="6" placeholder="Paste code here"></textarea>
+      <input id="codeExplain" type="text" placeholder="Explanation (optional)">
+      <button id="codeBtn" class="primary">Teach code</button>
       <h3>Backup</h3>
       <div class="row">
         <button id="exportBtn" class="ghost">⬇ Export backup (JSON)</button>
         <label class="file-label">⬆ Import backup <input id="importFile" type="file" accept="application/json" hidden></label>
       </div>
-      <h3>শেখানো জিনিস (<span id="trainedCount">0</span>)</h3>
+      <h3>Trained items (<span id="trainedCount">0</span>)</h3>
       <div id="knowledgeList"></div>
     </div>
     <div id="trainMsg" class="result"></div>
@@ -195,7 +195,7 @@
     <div class="side-label">MORE</div>
     <button class="side-item" data-action="library"><span class="side-ico">▦</span>Library</button>
     <button class="side-item" data-action="connectors"><span class="side-ico">🔌</span>Connectors</button>
-    <button class="side-item" data-action="game"><span class="side-ico">🎮</span>নরসিংদী গেম</button>
+    <button class="side-item" data-action="game"><span class="side-ico">🎮</span>Narsingdi Game</button>
     <button class="side-item muted-item" data-action="space"><span class="side-ico">⊞</span>Create a space</button>
     <div class="side-sep"></div>
     <div class="side-label">CHANNELS</div>

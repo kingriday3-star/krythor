@@ -1,7 +1,7 @@
 {
   "name": "Krythor — Hridoy's Own AI",
   "short_name": "Krythor",
-  "description": "Hridoy-এর নিজের trainable AI: chat, voice, image, video.",
+  "description": "Hridoy's own trainable AI: chat, voice, image, video.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#070812",
