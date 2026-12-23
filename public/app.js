@@ -1,0 +1,813 @@
+// Krythor frontend
+const $ = s => document.querySelector(s);
+const messagesEl = $('#messages');
+let history = [];
+try { history = JSON.parse(localStorage.getItem('krythor-history') || '[]'); } catch (e) { history = []; }
+let adminPass = sessionStorage.getItem('krythor-admin') || '';
+
+function saveHistory() { localStorage.setItem('krythor-history', JSON.stringify(history.slice(-60))); }
+function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function renderText(text) {
+  // render ```code``` blocks safely
+  return escapeHtml(text).replace(/```(\w*)\n([\s\S]*?)```/g, (m, lang, code) => `<pre>${code}</pre>`);
+}
+function addMsg(role, text, source) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  div.innerHTML = renderText(text) +
+    (role === 'bot' ? `<button class="copy" title="Copy">⧉</button>` : '') +
+    (source ? `<div class="src">${source === 'trained' ? '🧠 শেখানো জ্ঞান থেকে' : source === 'free' ? '⚡ Krythor free' : '🤖 ' + source}</div>` : '');
+  const copyBtn = div.querySelector('.copy');
+  if (copyBtn) copyBtn.onclick = () => { navigator.clipboard?.writeText(text); copyBtn.textContent = '✓'; setTimeout(() => copyBtn.textContent = '⧉', 1200); };
+  messagesEl.appendChild(div);
+  div.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  return div;
+}
+// Krythor character logo: শুধু মেয়েটার ছবি, কোনো lighting ring নেই
+const avatarBtn = $('#avatarBtn');
+const avatarState = $('#avatarState');
+let talkTimer = null;
+function setAvatar(mode, label) {
+  avatarBtn.classList.remove('talking', 'listening', 'thinking');
+  if (mode) avatarBtn.classList.add(mode);
+  avatarState.textContent='';
+}
+function startTalking() { clearTimeout(talkTimer); setAvatar('talking', '🗣️ Krythor কথা বলছে…'); }
+function stopTalking() { clearTimeout(talkTimer); setAvatar('', ''); }
+function speak(text, force) {
+  if ((!force && !$('#speakToggle').checked)) return;
+  const clean = text.replace(/```[\s\S]*?```/g, '').replace(/[*_#`]/g, '').slice(0, 600);
+  if (!('speechSynthesis' in window)) {
+    // voice না থাকলেও talking state লেখাটা কিছুক্ষণ থাকবে
+    startTalking();
+    talkTimer = setTimeout(stopTalking, Math.min(9000, 900 + clean.length * 55));
+    return;
+  }
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = /[\u0980-\u09FF]/.test(clean) ? 'bn-BD' : 'en-US';
+  u.rate = 1; u.pitch = 1.1;
+  const voices = speechSynthesis.getVoices();
+  const v = voices.find(x => x.lang && x.lang.toLowerCase().startsWith(u.lang.slice(0, 2)));
+  if (v) u.voice = v;
+  u.onstart = startTalking;
+  u.onend = stopTalking;
+  u.onerror = stopTalking;
+  speechSynthesis.cancel();
+  startTalking(); // কিছু phone-এ onstart দেরি করে, তাই আগেই talking state চালু
+  speechSynthesis.speak(u);
+  // safety: voice শেষের খবর না এলে নিজে থামবে
+  talkTimer = setTimeout(stopTalking, Math.min(30000, 1500 + clean.length * 110));
+}
+avatarBtn.onclick = () => speak('হ্যালো বন্ধু! আমি Krythor। আমাকে কিছু বলো, আমি voice-এ উত্তর দিবো।', true);
+
+async function sendChat() {
+  const input = $('#chatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  addMsg('user', text);
+  history.push({ role: 'user', content: text }); saveHistory();
+  const typing = addMsg('bot', 'Krythor ভাবছে… ⚡');
+  setAvatar('thinking', '💭 Krythor ভাবছে…');
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text, history: history.slice(-10) })
+    });
+    const data = await res.json();
+    typing.remove(); setAvatar('', '');
+    const reply = data.reply || 'দুঃখিত, উত্তর পাইনি।';
+    const botDiv = addMsg('bot', reply, data.source);
+    if (data.imageUrl) {
+      const img = document.createElement('img');
+      img.className = 'chat-image'; img.alt = data.promptUsed || 'Krythor image';
+      img.onerror = () => { img.replaceWith(document.createTextNode('ছবি বানানো গেল না বন্ধু 😔 Free service ব্যস্ত, আবার বলো।')); };
+      img.onload = () => {
+        const dl = document.createElement('a');
+        dl.href = data.imageUrl; dl.download = 'krythor-image.png'; dl.target = '_blank';
+        dl.textContent = '⬇ ছবি download / খোলো'; dl.className = 'image-download';
+        botDiv.appendChild(dl); botDiv.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      };
+      img.src = data.imageUrl;
+      botDiv.appendChild(img);
+    }
+    if (data.videoRequest) makeVideoFromChat(data.videoRequest);
+    history.push({ role: 'assistant', content: reply }); saveHistory();
+    speak(reply);
+  } catch (e) {
+    typing.remove(); setAvatar('', '');
+    addMsg('bot', 'Network সমস্যা বন্ধু, আবার চেষ্টা করো।');
+  }
+}
+document.querySelectorAll('#topicChips button').forEach(btn => {
+  btn.onclick = () => { $('#chatInput').value = btn.dataset.q; sendChat(); };
+});
+$('#sendBtn').onclick = sendChat;
+$('#chatInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } });
+$('#newChatBtn').onclick = () => {
+  history = []; saveHistory(); messagesEl.innerHTML = '';
+  
+};
+
+// restore history
+if (history.length) history.forEach(h => addMsg(h.role === 'user' ? 'user' : 'bot', h.content));
+
+// tabs
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    $('#tab-' + btn.dataset.tab).classList.add('active');
+  };
+});
+
+// voice input
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+$('#micBtn').onclick = () => {
+  if (!SR) { addMsg('bot', 'দুঃখিত বন্ধু, এই browser-এ voice input চলবে না। Chrome-এ খুলে চেষ্টা করো।'); return; }
+  const rec = new SR();
+  rec.lang = 'bn-BD'; rec.interimResults = true;
+  const btn = $('#micBtn'); btn.classList.add('listening');
+  setAvatar('listening', '🎤 Krythor শুনছে… বলো বন্ধু');
+  rec.onresult = e => { const r = e.results[e.results.length - 1]; $('#chatInput').value = r[0].transcript; if (r.isFinal) { setAvatar('', ''); sendChat(); } };
+  rec.onend = () => { btn.classList.remove('listening'); if (avatarBtn.classList.contains('listening')) setAvatar('', ''); };
+  rec.onerror = () => { btn.classList.remove('listening'); setAvatar('', ''); addMsg('bot', 'Voice শুনতে পারিনি, আবার বলো 🎤'); };
+  rec.start();
+};
+
+// image
+let lastImageRequest = null;
+async function generateImage(req) {
+  const box = $('#imageResult');
+  box.textContent = 'ছবি বানাচ্ছি… 🎨 ১০–৪০ সেকেন্ড লাগতে পারে, অপেক্ষা করো';
+  try {
+    const res = await fetch('/api/image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
+    const data = await res.json();
+    if (!data.url) throw new Error('no url');
+    lastImageRequest = req;
+    $('#imageAgain').classList.remove('hidden');
+    box.innerHTML = '';
+    const img = document.createElement('img');
+    img.alt = data.promptUsed || req.prompt || 'Krythor image';
+    img.onerror = () => { box.textContent = 'ছবি বানানো গেল না বন্ধু 😔 Free service এখন ব্যস্ত থাকতে পারে, একটু পরে আবার চেষ্টা করো।'; };
+    img.onload = () => {
+      const a = document.createElement('a');
+      a.href = data.url; a.download = 'krythor-image.png'; a.target = '_blank';
+      a.textContent = '⬇ ছবি download / খোলো';
+      a.className = 'image-download';
+      box.appendChild(a);
+      if (data.promptUsed) {
+        const p = document.createElement('div');
+        p.className = 'src'; p.textContent = 'Prompt: ' + data.promptUsed;
+        box.appendChild(p);
+      }
+    };
+    img.src = data.url;
+    box.appendChild(img);
+  } catch (e) { box.textContent = 'ছবি বানানো গেল না বন্ধু 😔 আবার চেষ্টা করো।'; }
+}
+$('#imageBtn').onclick = () => {
+  const prompt = $('#imagePrompt').value.trim();
+  if (!prompt) { $('#imageResult').textContent = 'আগে কি ছবি চাও লিখো।'; return; }
+  generateImage({ prompt, style: $('#imageStyle').value, size: $('#imageSize').value });
+};
+$('#imagePrompt').addEventListener('keydown', e => { if (e.key === 'Enter') $('#imageBtn').click(); });
+$('#imageSurprise').onclick = () => generateImage({ surprise: true, size: $('#imageSize').value });
+$('#imageAgain').onclick = () => { if (lastImageRequest) generateImage(lastImageRequest); };
+document.querySelectorAll('#imageExamples button').forEach(btn => {
+  btn.onclick = () => { $('#imagePrompt').value = btn.dataset.p; $('#imageBtn').click(); };
+});
+
+// video making (canvas animation + generated music + MediaRecorder download)
+// সৎ কথা: ছবি নড়ানো animated video, আসল AI video না।
+let videoImgs = [], lastVideoUrl = null, videoTheme = { bg1: '#1e1b4b', bg2: '#070812', accent: '#22d3ee' };
+const VIDEO_TEMPLATES = {
+  sad:        { text: 'একা যত শান্তি তত 💔', sub: 'কিছু কথা না বলাই ভালো…', effect: 'rain', music: 'sad', theme: { bg1: '#111827', bg2: '#030712', accent: '#93c5fd' } },
+  romantic:   { text: 'তুমি আমার মনের কথা 💕', sub: 'ভালোবাসি, শুধু তোমাকেই', effect: 'stars', music: 'romantic', theme: { bg1: '#4a1030', bg2: '#170510', accent: '#f9a8d4' } },
+  birthday:   { text: 'শুভ জন্মদিন 🎉', sub: 'তোমার দিনটা হোক হাসিতে ভরা', effect: 'confetti', music: 'happy', theme: { bg1: '#3b0764', bg2: '#12041f', accent: '#fbbf24' } },
+  eid:        { text: 'ঈদ মোবারক 🌙', sub: 'সবার জীবনে শান্তি আসুক', effect: 'stars', music: 'romantic', theme: { bg1: '#052e22', bg2: '#02120d', accent: '#fbbf24' } },
+  motivation: { text: 'থামিস না, তুই পারবি 🔥', sub: 'আজ থেকেই শুরু কর', effect: 'zoomin', music: 'beat', theme: { bg1: '#431407', bg2: '#160803', accent: '#fb923c' } },
+  lyrics:     { text: '🎵 গানের লাইন এখানে', sub: 'পরের লাইন এখানে…', effect: 'zoomin', music: 'romantic', theme: { bg1: '#0f172a', bg2: '#020617', accent: '#e2e8f0' } },
+  business:   { text: '🛒 আজকের অফার!', sub: 'Order করতে message দাও', effect: 'pan', music: 'happy', theme: { bg1: '#082f2e', bg2: '#02120f', accent: '#2dd4bf' } },
+  news:       { text: '📰 আজকের খবর', sub: 'বিস্তারিত জানতে সাথে থাকুন', effect: 'pan', music: 'beat', theme: { bg1: '#450a0a', bg2: '#170303', accent: '#f87171' } },
+  none:       { text: 'KRYTHOR 🔥', sub: '', effect: 'zoomin', music: 'romantic', theme: { bg1: '#1e1b4b', bg2: '#070812', accent: '#22d3ee' } }
+};
+const VIDEO_SIZES = { reel: [720, 1280], square: [720, 720], wide: [1280, 720] };
+function applyVideoSize() {
+  const [w, h] = VIDEO_SIZES[$('#videoSize').value] || VIDEO_SIZES.reel;
+  const c = $('#videoCanvas'); c.width = w; c.height = h;
+  c.style.aspectRatio = w + ' / ' + h;
+  c.style.maxWidth = w > h ? '640px' : '380px';
+  drawFrame(0);
+}
+document.querySelectorAll('#videoTemplates button').forEach(btn => {
+  btn.onclick = () => {
+    const t = VIDEO_TEMPLATES[btn.dataset.t]; if (!t) return;
+    $('#videoText').value = t.text; $('#videoSub').value = t.sub;
+    $('#videoEffect').value = t.effect; $('#videoMusic').value = t.music;
+    videoTheme = t.theme; drawFrame(0);
+    $('#videoResult').textContent = 'Template বসানো হইছে ✅ এখন ছবি বেছে ▶ ভিডিও বানাও চাপ দাও।';
+  };
+});
+$('#videoImage').onchange = e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  videoImgs = [];
+  files.forEach(file => {
+    const img = new Image();
+    img.onload = () => { videoImgs.push(img); drawFrame(0); };
+    img.src = URL.createObjectURL(file);
+  });
+  $('#videoResult').textContent = files.length + 'টা ছবি নেওয়া হইছে 🖼️ ' + (files.length > 1 ? 'Slideshow হবে।' : '');
+};
+['videoText', 'videoSub'].forEach(id => $('#' + id).addEventListener('input', () => drawFrame(0)));
+$('#videoSize').onchange = applyVideoSize;
+$('#videoEffect').onchange = () => drawFrame(1200);
+// particles for rain/stars/confetti/snow (fixed seeds so frames are stable)
+const particles = Array.from({ length: 90 }, (_, i) => ({
+  x: (i * 137.5) % 1, y: (i * 89.3) % 1, s: 0.4 + ((i * 37) % 10) / 10,
+  hue: (i * 47) % 360, rot: (i * 61) % 360
+}));
+function drawParticles(ctx, W, H, t, effect) {
+  particles.forEach(p => {
+    if (effect === 'rain') {
+      const y = ((p.y + t / 900 * p.s) % 1) * H, x = p.x * W;
+      ctx.strokeStyle = 'rgba(147,197,253,0.55)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 26 * p.s); ctx.stroke();
+    } else if (effect === 'stars') {
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(t / 500 + p.rot));
+      ctx.fillStyle = `rgba(255,240,180,${tw})`;
+      ctx.beginPath(); ctx.arc(p.x * W, p.y * H, 2.6 * p.s, 0, 7); ctx.fill();
+    } else if (effect === 'snow') {
+      const y = ((p.y + t / 6000 * p.s) % 1) * H, x = p.x * W + Math.sin(t / 900 + p.rot) * 18;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath(); ctx.arc(x, y, 3.4 * p.s, 0, 7); ctx.fill();
+    } else if (effect === 'confetti') {
+      const y = ((p.y + t / 2600 * p.s) % 1) * H, x = p.x * W + Math.sin(t / 700 + p.rot) * 14;
+      ctx.save(); ctx.translate(x, y); ctx.rotate((t / 300 + p.rot) * p.s);
+      ctx.fillStyle = `hsl(${p.hue},90%,65%)`; ctx.fillRect(-5, -3, 10, 6); ctx.restore();
+    }
+  });
+}
+function wrapText(ctx, text, maxWidth) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines = []; let line = '';
+  words.forEach(w => {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxWidth && line) { lines.push(line); line = w; }
+    else line = test;
+  });
+  if (line) lines.push(line);
+  return lines.slice(0, 3);
+}
+function drawFrame(t, progress) {
+  const c = $('#videoCanvas'), ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  const p = progress === undefined ? Math.min(1, t / 6000) : progress;
+  const effect = $('#videoEffect').value;
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, videoTheme.bg1); g.addColorStop(1, videoTheme.bg2);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (videoImgs.length) {
+    // slideshow: each image gets an equal slice, crossfade at the edges
+    const per = 1 / videoImgs.length;
+    const idx = Math.min(videoImgs.length - 1, Math.floor(p / per));
+    const local = videoImgs.length > 1 ? (p - idx * per) / per : p;
+    const drawImg = (img, alpha) => {
+      ctx.save(); ctx.globalAlpha = alpha;
+      let scale = Math.max(W / img.width, H / img.height);
+      let dx = 0;
+      if (effect === 'zoomin' || effect === 'rain' || effect === 'stars' || effect === 'confetti' || effect === 'snow') scale *= 1 + 0.16 * local;
+      else if (effect === 'zoomout') scale *= 1.16 - 0.16 * local;
+      else if (effect === 'pan') { scale *= 1.18; dx = (local - 0.5) * W * 0.16; }
+      const w = img.width * scale, h = img.height * scale;
+      ctx.drawImage(img, (W - w) / 2 + dx, (H - h) / 2, w, h);
+      ctx.restore();
+    };
+    drawImg(videoImgs[idx], 1);
+    if (videoImgs.length > 1 && local > 0.85 && idx + 1 < videoImgs.length)
+      drawImg(videoImgs[idx + 1], (local - 0.85) / 0.15);
+    const shade = ctx.createLinearGradient(0, H * 0.55, 0, H);
+    shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,0.72)');
+    ctx.fillStyle = shade; ctx.fillRect(0, H * 0.55, W, H * 0.45);
+  }
+  drawParticles(ctx, W, H, t, effect);
+  const text = $('#videoText').value || 'KRYTHOR';
+  const sub = $('#videoSub').value.trim();
+  const fadeIn = Math.min(1, t / 700);
+  ctx.save(); ctx.globalAlpha = fadeIn; ctx.textAlign = 'center';
+  const fontSize = Math.round(W * 0.082);
+  ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
+  const lines = wrapText(ctx, text, W * 0.88);
+  const lineH = fontSize * 1.18;
+  let y = H - H * 0.16 - (lines.length - 1) * lineH + Math.sin(t / 500) * 4;
+  ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 18; ctx.fillStyle = '#fff';
+  lines.forEach(line => { ctx.fillText(line, W / 2, y, W * 0.92); y += lineH; });
+  if (sub) {
+    ctx.font = `600 ${Math.round(W * 0.042)}px system-ui, sans-serif`;
+    ctx.fillStyle = videoTheme.accent;
+    ctx.fillText(sub, W / 2, y + 6, W * 0.92); y += W * 0.055;
+  }
+  ctx.shadowBlur = 0;
+  ctx.font = `700 ${Math.round(W * 0.036)}px system-ui, sans-serif`;
+  ctx.fillStyle = videoTheme.accent;
+  ctx.fillText('⚡ KRYTHOR', W / 2, H - H * 0.035);
+  ctx.restore();
+  // progress bar
+  ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(0, H - 6, W, 6);
+  ctx.fillStyle = videoTheme.accent; ctx.fillRect(0, H - 6, W * p, 6);
+}
+// generated music (নিজের সুর — copyright সমস্যা নাই), mixed into the recording
+function startMusic(kind, durationMs) {
+  if (kind === 'none' || !(window.AudioContext || window.webkitAudioContext)) return null;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ac = new AC();
+    const dest = ac.createMediaStreamDestination();
+    const master = ac.createGain(); master.gain.value = 0.5; master.connect(dest);
+    const tunes = {
+      sad:      { notes: [220, 261.6, 329.6, 261.6, 196, 246.9, 293.7, 246.9], step: 620, type: 'sine' },
+      romantic: { notes: [261.6, 329.6, 392, 329.6, 293.7, 349.2, 440, 349.2], step: 540, type: 'triangle' },
+      happy:    { notes: [261.6, 329.6, 392, 523.3, 392, 329.6, 440, 523.3], step: 340, type: 'triangle' },
+      beat:     { notes: [130.8, 130.8, 196, 130.8, 146.8, 146.8, 220, 196], step: 300, type: 'square' }
+    };
+    const tune = tunes[kind] || tunes.romantic;
+    const total = Math.ceil(durationMs / tune.step);
+    for (let i = 0; i < total; i++) {
+      const t0 = ac.currentTime + 0.05 + i * tune.step / 1000;
+      const osc = ac.createOscillator(), gn = ac.createGain();
+      osc.type = tune.type; osc.frequency.value = tune.notes[i % tune.notes.length];
+      gn.gain.setValueAtTime(0, t0);
+      gn.gain.linearRampToValueAtTime(kind === 'beat' ? 0.16 : 0.22, t0 + 0.04);
+      gn.gain.exponentialRampToValueAtTime(0.001, t0 + tune.step / 1000 * 0.95);
+      osc.connect(gn); gn.connect(master);
+      osc.start(t0); osc.stop(t0 + tune.step / 1000);
+      if (kind === 'beat' && i % 2 === 0) { // kick-ish thump
+        const k = ac.createOscillator(), kg = ac.createGain();
+        k.type = 'sine'; k.frequency.setValueAtTime(120, t0);
+        k.frequency.exponentialRampToValueAtTime(45, t0 + 0.18);
+        kg.gain.setValueAtTime(0.5, t0); kg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
+        k.connect(kg); kg.connect(master); k.start(t0); k.stop(t0 + 0.22);
+      }
+    }
+    return { stream: dest.stream, stop: () => setTimeout(() => ac.close().catch(() => {}), 300) };
+  } catch (e) { return null; }
+}
+let videoBusy = false;
+function makeVideo() {
+  if (videoBusy) return;
+  videoBusy = true;
+  const box = $('#videoResult');
+  const c = $('#videoCanvas');
+  const DURATION = parseInt($('#videoDuration').value, 10) || 6000;
+  const start = performance.now();
+  let recorder = null, chunks = [], music = null;
+  if (c.captureStream && window.MediaRecorder) {
+    try {
+      const stream = c.captureStream(30);
+      music = startMusic($('#videoMusic').value, DURATION);
+      if (music) music.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+      const mime = ['video/webm;codecs=vp9,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+      recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = () => {
+        if (music) music.stop();
+        if (lastVideoUrl) URL.revokeObjectURL(lastVideoUrl);
+        lastVideoUrl = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+        $('#videoDownload').classList.remove('hidden');
+        box.textContent = 'ভিডিও তৈরি ✅ ⬇ Download বাটনে চাপ দাও। Facebook/WhatsApp-এ পাঠাতে পারবে।';
+        videoBusy = false;
+      };
+      recorder.start(200);
+    } catch (e) { recorder = null; if (music) music.stop(); }
+  }
+  box.textContent = recorder ? 'ভিডিও বানাচ্ছি… 🎬 শেষ হওয়া পর্যন্ত অপেক্ষা করো' : 'Preview চলছে (এই browser-এ download হবে না, Chrome-এ খোলো)।';
+  (function frame(now) {
+    const t = now - start;
+    drawFrame(t, Math.min(1, t / DURATION));
+    if (t < DURATION) requestAnimationFrame(frame);
+    else if (recorder && recorder.state !== 'inactive') recorder.stop();
+    else videoBusy = false;
+  })(start);
+}
+$('#videoBtn').onclick = makeVideo;
+$('#videoDownload').onclick = () => {
+  if (!lastVideoUrl) return;
+  const a = document.createElement('a');
+  a.href = lastVideoUrl; a.download = 'krythor-video.webm'; a.click();
+};
+// chat থেকে: “মেঘনা নদীর ভিডিও বানাও” -> Video tab খুলে ছবিসহ বানিয়ে দাও
+function makeVideoFromChat(req) {
+  openTab('video');
+  if (req.template && VIDEO_TEMPLATES[req.template]) {
+    document.querySelector(`#videoTemplates button[data-t="${req.template}"]`)?.click();
+  }
+  if (req.text) $('#videoText').value = req.text;
+  drawFrame(0);
+  const box = $('#videoResult');
+  if (!req.imageUrl) { box.textContent = 'লেখা বসানো হইছে ✅ ছবি বেছে ▶ ভিডিও বানাও চাপ দাও, বা ছাড়াই বানাও।'; return; }
+  box.textContent = 'ছবি বানাচ্ছি… 🎨 তারপর ভিডিও হবে, অপেক্ষা করো';
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => { videoImgs = [img]; drawFrame(0); makeVideo(); };
+  img.onerror = () => { box.textContent = 'ছবি আসতে দেরি হচ্ছে 😔 ছবি ছাড়াই ভিডিও বানাচ্ছি…'; makeVideo(); };
+  img.src = req.imageUrl;
+}
+applyVideoSize();
+
+// training
+function adminHeaders() { return { 'Content-Type': 'application/json', 'x-admin-pass': adminPass }; }
+function trainMsg(t) { $('#trainMsg').textContent = t; }
+async function loadKnowledge() {
+  const res = await fetch('/api/knowledge', { headers: adminHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'failed');
+  $('#trainedCount').textContent = data.items.length;
+  const list = $('#knowledgeList'); list.innerHTML = '';
+  data.items.slice().reverse().forEach(it => {
+    const div = document.createElement('div'); div.className = 'kitem';
+    const label = it.type === 'code' ? '💻 ' + (it.title || '') : '❓ ' + (it.question || '');
+    const sub = it.type === 'code' ? (it.explanation || '') : (it.answer || '');
+    div.innerHTML = `<div><b></b><small></small></div><button title="মুছো">🗑</button>`;
+    div.querySelector('b').textContent = label;
+    div.querySelector('small').textContent = sub.slice(0, 140);
+    div.querySelector('button').onclick = async () => {
+      await fetch('/api/knowledge/' + encodeURIComponent(it.id), { method: 'DELETE', headers: adminHeaders() });
+      loadKnowledge();
+    };
+    list.appendChild(div);
+  });
+}
+$('#adminLoginBtn').onclick = async () => {
+  adminPass = $('#adminPass').value;
+  try {
+    await loadKnowledge();
+    sessionStorage.setItem('krythor-admin', adminPass);
+    $('#trainArea').classList.remove('hidden');
+    trainMsg('Unlock হইছে ✅ এখন Krythor-কে শেখাও।');
+  } catch (e) {
+    trainMsg(e.message === 'admin_not_configured'
+      ? 'আগে Render-এ KRYTHOR_ADMIN_PASS বসাও।'
+      : 'Password ভুল বন্ধু, আবার দেখো।');
+  }
+};
+async function teach(payload, okText) {
+  const res = await fetch('/api/train', { method: 'POST', headers: adminHeaders(), body: JSON.stringify(payload) });
+  const data = await res.json();
+  if (!res.ok) { trainMsg('হইলো না: ' + (data.error || res.status)); return false; }
+  trainMsg(okText + ' (মোট শেখানো: ' + data.trainedItems + ')');
+  loadKnowledge(); refreshStatus();
+  return true;
+}
+$('#qaBtn').onclick = async () => {
+  const q = $('#qaQuestion').value.trim(), a = $('#qaAnswer').value.trim();
+  if (!q || !a) return trainMsg('প্রশ্ন আর উত্তর দুইটাই লিখো।');
+  if (await teach({ type: 'qa', question: q, answer: a }, 'শেখানো হইছে 🧠 Krythor মনে রাখলো।')) {
+    $('#qaQuestion').value = ''; $('#qaAnswer').value = '';
+  }
+};
+$('#codeBtn').onclick = async () => {
+  const title = $('#codeTitle').value.trim(), code = $('#codeBody').value;
+  if (!title || !code.trim()) return trainMsg('Code-এর নাম আর code দুইটাই দাও।');
+  if (await teach({ type: 'code', title, question: title, code, language: $('#codeLang').value.trim(), explanation: $('#codeExplain').value.trim() }, 'Code শেখানো হইছে 💻')) {
+    $('#codeTitle').value = ''; $('#codeBody').value = ''; $('#codeExplain').value = '';
+  }
+};
+$('#exportBtn').onclick = async () => {
+  const res = await fetch('/api/export', { headers: adminHeaders() });
+  const data = await res.json();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'krythor-backup.json'; a.click();
+  trainMsg('Backup download হইছে ⬇ যত্নে রাখো।');
+};
+$('#importFile').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const res = await fetch('/api/import', { method: 'POST', headers: adminHeaders(), body: JSON.stringify(data) });
+    const out = await res.json();
+    trainMsg(res.ok ? `Import হইছে ✅ ${out.added}টা যোগ হইলো।` : 'Import হইলো না: ' + out.error);
+    loadKnowledge();
+  } catch (err) { trainMsg('File-টা ঠিক না বন্ধু।'); }
+};
+
+// status + install + service worker
+async function refreshStatus() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    $('#statusBadge').textContent = (s.ai === 'free' ? '⚡ Free mode' : '🤖 ' + s.ai) + ' · 🧠 ' + s.trainedItems;
+    if (!s.adminConfigured) $('#adminSetupNote').classList.remove('hidden');
+  } catch (e) { $('#statusBadge').textContent = 'offline'; }
+}
+refreshStatus();
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredInstall = e;
+  $('#installBtn').classList.remove('hidden');
+});
+$('#installBtn').onclick = async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice;
+  deferredInstall = null; $('#installBtn').classList.add('hidden');
+};
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// Muse-style home controls
+function openTab(name){document.querySelector(`.bottom-nav [data-tab="${name}"]`)?.click();}
+// Sidebar drawer (screenshot items; logo unchanged)
+const sidebar=$('#sidebar'),sidebarOverlay=$('#sidebarOverlay');
+function openSidebar(){sidebar.classList.add('open');sidebar.setAttribute('aria-hidden','false');sidebarOverlay.classList.remove('hidden');}
+function closeSidebar(){sidebar.classList.remove('open');sidebar.setAttribute('aria-hidden','true');sidebarOverlay.classList.add('hidden');}
+$('#menuBtn').onclick=openSidebar;
+sidebarOverlay.onclick=closeSidebar;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSidebar();});
+function askKrythor(q){openTab('chat');$('#chatInput').value=q;sendChat();}
+const sideActions={
+  main:()=>openTab('chat'),
+  feed:()=>askKrythor('তুমি কি কি জানো'),
+  ideas:()=>askKrythor('একটা মজার গল্প বলো'),
+  goals:()=>openTab('train'),
+  network:()=>{openTab('chat');addMsg('bot','Krythor Network এখনো চালু হয় নাই বন্ধু। এখন আমি একাই তোমার সাথে আছি।');},
+  library:()=>openTab('train'),
+  connectors:()=>{openTab('train');trainMsg('Connectors: API key Render-এর Environment-এ বসাতে হয়, chat-এ পাঠিও না।');},
+  game:()=>askKrythor('গেম বানানো কিভাবে শুরু করবো'),
+  space:()=>openTab('image'),
+  messenger:()=>{openTab('chat');addMsg('bot','Messenger channel Krythor-এর সাথে এখনো connect করা নাই বন্ধু। এখানেই কথা বলো।');}
+};
+document.querySelectorAll('.side-item').forEach(btn=>{
+  btn.onclick=()=>{
+    document.querySelectorAll('.side-item').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');closeSidebar();
+    (sideActions[btn.dataset.action]||(()=>openTab('chat')))();
+  };
+});
+$('#sideSettings').onclick=()=>{closeSidebar();openTab('train');};
+$('#sideNew').onclick=()=>{closeSidebar();openTab('chat');$('#newChatBtn').click();};
+$('#sideSearch').addEventListener('input',e=>{
+  const q=e.target.value.trim().toLowerCase();
+  document.querySelectorAll('.side-item').forEach(b=>{b.style.display=!q||b.textContent.toLowerCase().includes(q)?'':'none';});
+});
+$('#plusBtn').onclick=()=>openTab('image');
+$('#voiceNavBtn').onclick=()=>{
+  const t=$('#speakToggle'); t.checked=!t.checked;
+  $('#voiceNavBtn').classList.toggle('on',t.checked);
+  $('#voiceNavBtn').classList.toggle('off',!t.checked);
+  if(!t.checked && 'speechSynthesis' in window) speechSynthesis.cancel();
+};
+$('#chatInput').addEventListener('input',e=>{
+  const has=!!e.target.value.trim();
+  $('#sendBtn').classList.toggle('hidden',!has);
+  $('#micBtn').classList.remove('hidden'); // voice icon সবসময় থাকবে
+});
+
+// ===== Inside features: Feed / Ideas / Goals / Library / Connectors / Network /
+// Game / Space / Messenger / Settings / Side chats — সব local (এই phone/browser-এ save হয়) =====
+const FKEY='krythor-features-v1';
+let F={goals:[],ideas:[],library:[],contacts:[],spaces:[],drafts:[],feedSaved:[],sideChats:[],connectors:{}};
+try{Object.assign(F,JSON.parse(localStorage.getItem(FKEY)||'{}'));}catch(e){}
+if(!F.goals.length)F.goals=[
+ {id:'g1',text:'Krythor online করা (GitHub + Render deploy)',done:false},
+ {id:'g2',text:'Market places-এ আসল bKash/Nagad number বসানো',done:false},
+ {id:'g3',text:'প্রতিদিন Krythor-কে নতুন একটা জিনিস শেখানো',done:false}];
+if(!F.ideas.length)F.ideas=[
+ {id:'i1',text:'ড্রোন বানানো শেখা — পার্টস কিনে নিজে assemble করা'},
+ {id:'i2',text:'City of Narsingdi game-এর পরের ধাপ'},
+ {id:'i3',text:'Market places-এর জন্য নতুন অফার আইডিয়া'}];
+if(!F.library.length)F.library=[
+ {id:'l1',title:'Krythor শেখানো জ্ঞান',note:'ড্রোন, গেম, ফোন, জোকস, গল্প, ছন্দ, স্কুল, শরীর, হাঁস-মুরগি, স্বাস্থ্য (১৮+) — chat-এ জিজ্ঞেস করলেই উত্তর'},
+ {id:'l2',title:'Training backup',note:'Training tab থেকে Export backup নিয়ে যত্নে রাখো, Import দিয়ে ফেরত আনা যায়'}];
+function saveF(){localStorage.setItem(FKEY,JSON.stringify(F));}
+saveF();
+const uid=()=>'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const fbody=$('#featureBody');
+function openFeature(name){
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.bottom-nav .tab').forEach(b=>b.classList.remove('active'));
+  $('#tab-feature').classList.add('active');
+  window.scrollTo({top:0});
+  (featureRender[name]||featureRender.feed)();
+}
+$('#featureBack').onclick=()=>openTab('chat');
+function fHead(title,hint){$('#featureTitle').textContent=title;$('#featureHint').textContent=hint;fbody.innerHTML='';}
+function fCard(html){const d=document.createElement('div');d.className='fcard';d.innerHTML=html;fbody.appendChild(d);return d;}
+function fBtn(card,label,fn,primary){const b=document.createElement('button');b.className=primary?'primary':'ghost';b.textContent=label;b.onclick=fn;let r=card.querySelector('.frow');if(!r){r=document.createElement('div');r.className='frow';card.appendChild(r);}r.appendChild(b);return b;}
+function fInput(ph){const i=document.createElement('input');i.type='text';i.placeholder=ph;return i;}
+
+const FEED_POSTS=[
+ ['🚁 ড্রোন টিপস','ড্রোন বানাতে frame, motor, ESC, flight controller, battery আর transmitter লাগে। কোনটা কোথায় বসবে জানতে চাইলে Krythor-কে জিজ্ঞেস করো।','ড্রোন বানাতে কি কি পার্টস লাগবে'],
+ ['📱 ফোন টিপস','ফোন স্লো হলে আগে storage খালি করো, অদরকারি app বন্ধ করো, তারপর restart দাও।','ফোন স্লো হলে কি করবো'],
+ ['🐔 হাঁস-মুরগি','মুরগির রানীক্ষেত রোগে টিকা সবচেয়ে জরুরি। অসুস্থ হলে আলাদা রেখে পশু চিকিৎসক দেখাও।','মুরগির রানীক্ষেত রোগ হলে কি করবো'],
+ ['🎮 গেম বানানো','Godot দিয়ে 3D game শুরু করা যায় free-তে। ছোট scene থেকে শুরু করে আস্তে আস্তে বড় করো।','গেম বানানো কিভাবে শুরু করবো'],
+ ['😂 আজকের জোকস','একটা জোকস শুনতে চাও? Krythor প্রতিবার আলাদা একটা বলবে।','একটা জোকস বলো'],
+ ['📖 মজার গল্প','ঘুমানোর আগে একটা ছোট মজার গল্প শুনো।','একটা মজার গল্প বলো'],
+ ['🫀 শরীর','হৃৎপিণ্ড সারা শরীরে রক্ত পাঠায়। শরীরের প্রতিটা অংশ নিয়ে Krythor জানে।','হৃৎপিণ্ডের কাজ কি'],
+ ['📚 স্কুল','বাংলাদেশের স্বাধীনতা, পানির চক্র, গণিত — স্কুলের প্রশ্ন Krythor-কে করো।','বাংলাদেশের স্বাধীনতা কবে']];
+let feedSeed=0;
+function renderFeed(){
+  fHead('🗞️ Feed','Krythor-এর নিজের feed — প্রতিদিনের টিপস আর মজা। ❤️ দিলে Library-তে save হবে।');
+  const day=new Date().toLocaleDateString('bn-BD',{weekday:'long',day:'numeric',month:'long'});
+  fCard(`<h3>আজ — ${escapeHtml(day)}</h3><small>নিচে ${FEED_POSTS.length}টা post আছে</small>`);
+  const posts=FEED_POSTS.map((p,i)=>FEED_POSTS[(i+feedSeed)%FEED_POSTS.length]);
+  posts.forEach(([t,body,q])=>{
+    const c=fCard(`<h3>${escapeHtml(t)}</h3><p>${escapeHtml(body)}</p>`);
+    fBtn(c,'💬 Krythor-কে জিজ্ঞেস করো',()=>askKrythor(q),true);
+    const saved=F.feedSaved.includes(t);
+    fBtn(c,saved?'❤️ Library-তে আছে':'🤍 Library-তে রাখো',()=>{
+      if(F.feedSaved.includes(t)){F.feedSaved=F.feedSaved.filter(x=>x!==t);}
+      else{F.feedSaved.push(t);F.library.unshift({id:uid(),title:t,note:body});}
+      saveF();renderFeed();
+    });
+  });
+  const c=fCard('<h3>🔄 নতুন করে সাজাও</h3><p>Post গুলা অন্য order-এ দেখো।</p>');
+  fBtn(c,'Shuffle করো',()=>{feedSeed=(feedSeed+3)%FEED_POSTS.length;renderFeed();});
+}
+function renderIdeas(){
+  fHead('💡 Ideas','তোমার আইডিয়া এখানে রাখো। হারাবে না — এই phone-এই save থাকে।');
+  const add=fCard('<h3>➕ নতুন আইডিয়া</h3>');
+  const inp=fInput('আইডিয়া লিখো…');add.appendChild(inp);
+  fBtn(add,'Save করো',()=>{const v=inp.value.trim();if(!v)return;F.ideas.unshift({id:uid(),text:v});saveF();renderIdeas();},true);
+  const rnd=fCard('<h3>🎲 Krythor আইডিয়া দিক</h3><p>Random একটা বিষয় নিয়ে Krythor-এর সাথে কথা শুরু করো।</p>');
+  fBtn(rnd,'আইডিয়া দাও',()=>{
+    const topics=['ড্রোন বানানো','গেম বানানো','ফোন সেটিং','মুরগি পালন','ছন্দ বানানো','মজার গল্প','শরীরের যত্ন'];
+    askKrythor(topics[Math.floor(Math.random()*topics.length)]+' নিয়ে একটা নতুন আইডিয়া দাও');
+  });
+  if(!F.ideas.length)fbody.insertAdjacentHTML('beforeend','<div class="fempty">এখনো কোনো আইডিয়া নাই। উপরে লিখে Save করো।</div>');
+  F.ideas.forEach(it=>{
+    const c=fCard(`<p>${escapeHtml(it.text)}</p>`);
+    fBtn(c,'💬 এটা নিয়ে কথা বলো',()=>askKrythor(it.text+' — এটা নিয়ে আমাকে সাহায্য করো'),true);
+    fBtn(c,'🗑 মুছো',()=>{F.ideas=F.ideas.filter(x=>x.id!==it.id);saveF();renderIdeas();});
+  });
+}
+function renderGoals(){
+  fHead('☑️ Goals','তোমার লক্ষ্য — শেষ হলে টিক দাও। Progress নিজে নিজে হিসাব হবে।');
+  const done=F.goals.filter(g=>g.done).length,total=F.goals.length;
+  const pct=total?Math.round(done/total*100):0;
+  fCard(`<h3>${done}/${total} শেষ (${pct}%)</h3><div class="fbar"><i style="width:${pct}%"></i></div>`);
+  const add=fCard('<h3>➕ নতুন goal</h3>');
+  const inp=fInput('Goal লিখো…');add.appendChild(inp);
+  fBtn(add,'যোগ করো',()=>{const v=inp.value.trim();if(!v)return;F.goals.push({id:uid(),text:v,done:false});saveF();renderGoals();},true);
+  F.goals.forEach(g=>{
+    const c=fCard(`<label class="fcheck"><input type="checkbox" ${g.done?'checked':''}><span class="${g.done?'fdone':''}">${escapeHtml(g.text)}</span></label>`);
+    c.querySelector('input').onchange=e=>{g.done=e.target.checked;saveF();renderGoals();};
+    fBtn(c,'💬 Krythor সাহায্য করুক',()=>askKrythor(g.text+' — কিভাবে করবো ধাপে ধাপে বলো'));
+    fBtn(c,'🗑 মুছো',()=>{F.goals=F.goals.filter(x=>x.id!==g.id);saveF();renderGoals();});
+  });
+}
+function renderLibrary(){
+  fHead('▦ Library','Save করা জিনিস, note আর শেখানো জ্ঞানের খোঁজ — সব এক জায়গায়।');
+  const search=fCard('<h3>⌕ খুঁজো</h3>');
+  const inp=fInput('Library-তে খুঁজো…');search.appendChild(inp);
+  const list=document.createElement('div');fbody.appendChild(list);
+  function draw(){
+    const q=inp.value.trim().toLowerCase();list.innerHTML='';
+    const items=F.library.filter(it=>!q||(it.title+' '+it.note).toLowerCase().includes(q));
+    if(!items.length){list.innerHTML='<div class="fempty">কিছু পাওয়া যায় নাই।</div>';return;}
+    items.forEach(it=>{
+      const d=document.createElement('div');d.className='fcard';
+      d.innerHTML=`<h3>${escapeHtml(it.title)}</h3><p>${escapeHtml(it.note)}</p>`;
+      const r=document.createElement('div');r.className='frow';d.appendChild(r);
+      const ask=document.createElement('button');ask.className='primary';ask.textContent='💬 জিজ্ঞেস করো';
+      ask.onclick=()=>askKrythor(it.title+' নিয়ে বলো');r.appendChild(ask);
+      const del=document.createElement('button');del.className='ghost';del.textContent='🗑 মুছো';
+      del.onclick=()=>{F.library=F.library.filter(x=>x.id!==it.id);saveF();draw();};r.appendChild(del);
+      list.appendChild(d);
+    });
+  }
+  inp.addEventListener('input',draw);draw();
+  const add=fCard('<h3>➕ Note রাখো</h3>');
+  const t=fInput('Title'),n=fInput('Note লিখো…');add.append(t,n);
+  fBtn(add,'Save করো',()=>{if(!t.value.trim())return;F.library.unshift({id:uid(),title:t.value.trim(),note:n.value.trim()});saveF();renderLibrary();},true);
+  const train=fCard('<h3>🧠 শেখানো জ্ঞান</h3><p>Krythor-কে নতুন জিনিস শেখাতে Training-এ যাও।</p>');
+  fBtn(train,'Training খোলো',()=>openTab('train'),true);
+}
+const CONNECTORS=[
+ ['🤖 Groq / Gemini / OpenAI','Krythor-এর মাথা আরও শক্ত হবে','API key Render → Environment-এ বসাতে হয় (GROQ_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY)। Key কখনো chat-এ পাঠিও না।'],
+ ['💬 Messenger','Messenger থেকে Krythor-এর সাথে কথা','এখনো connect করা নাই। Connect করতে আলাদা setup লাগবে — ততদিন এখানেই chat করো, draft Messenger page-এ save রাখতে পারো।'],
+ ['📘 Facebook','Post / Reel-এর সাহায্য','Connect করা নাই। Krythor caption আর আইডিয়া বানিয়ে দিতে পারে, post তুমি নিজে করবে।'],
+ ['✉️ Gmail','Email পড়া / লেখা','Connect করা নাই। Email-এর লেখা Krythor বানিয়ে দিতে পারে, copy করে পাঠাও।'],
+ ['🐙 GitHub','Krythor-এর code রাখা','Repo বানিয়ে code upload করলেই Render deploy-এর রাস্তা খুলবে।'],
+ ['🚀 Render','Krythor online করা (free)','GitHub repo থেকে free Web Service বানালে Krythor-এর link হবে, phone-এ install-ও করা যাবে।']];
+function renderConnectors(){
+  fHead('🔌 Connectors','কোনটা connect আছে, কোনটা নাই — সত্যি অবস্থা। Password/key কখনো chat-এ পাঠিও না।');
+  const st=fCard('<h3>⚡ Krythor-এর এখনকার অবস্থা</h3><p id="connStatus">Check করছি…</p>');
+  fetch('/api/status').then(r=>r.json()).then(s=>{
+    const el=document.getElementById('connStatus');
+    if(el)el.innerHTML=`AI mode: <b>${escapeHtml(String(s.ai))}</b> · শেখানো জিনিস: <b>${s.trainedItems}</b>টা · Training: <b>${s.adminConfigured?'চালু ✅':'password বসানো বাকি'}</b>`;
+  }).catch(()=>{const el=document.getElementById('connStatus');if(el)el.textContent='Server পাওয়া যাচ্ছে না।';});
+  CONNECTORS.forEach(([name,what,how])=>{
+    const on=!!F.connectors[name];
+    const c=fCard(`<h3>${escapeHtml(name)}</h3><p>${escapeHtml(what)}</p><p><small>${escapeHtml(how)}</small></p><span class="fbadge ${on?'on':'off'}">${on?'আমি connect করছি বলে mark করা':'connect করা নাই'}</span>`);
+    fBtn(c,on?'Mark সরাও':'Connect করলে mark দাও',()=>{F.connectors[name]=!on;saveF();renderConnectors();});
+    fBtn(c,'💬 Krythor-কে জিজ্ঞেস করো',()=>askKrythor(name+' কিভাবে connect করবো ধাপে ধাপে বলো'));
+  });
+}
+function renderNetwork(){
+  fHead('👥 Krythor Network','তোমার মানুষদের list আর message draft — পাঠানো তুমি নিজে করবে, Krythor লিখে দিবে।');
+  const add=fCard('<h3>➕ মানুষ যোগ করো</h3>');
+  const n=fInput('নাম'),note=fInput('কে সে / note (optional)');add.append(n,note);
+  fBtn(add,'যোগ করো',()=>{if(!n.value.trim())return;F.contacts.unshift({id:uid(),name:n.value.trim(),note:note.value.trim()});saveF();renderNetwork();},true);
+  if(!F.contacts.length)fbody.insertAdjacentHTML('beforeend','<div class="fempty">এখনো কেউ নাই। উপরে নাম লিখে যোগ করো।</div>');
+  F.contacts.forEach(ct=>{
+    const c=fCard(`<h3>${escapeHtml(ct.name)}</h3>${ct.note?`<p>${escapeHtml(ct.note)}</p>`:''}`);
+    fBtn(c,'✉️ Message লিখে দাও',()=>askKrythor(ct.name+'-কে একটা সুন্দর message লিখে দাও'),true);
+    fBtn(c,'🗑 মুছো',()=>{F.contacts=F.contacts.filter(x=>x.id!==ct.id);saveF();renderNetwork();});
+  });
+}
+function renderGame(){
+  fHead('🎮 নরসিংদী গেম','City of Narsingdi — ৬ থানা, রায়পুরা আর মেঘনা নদী নিয়ে তোমার game।');
+  const c=fCard('<h3>🏙️ City of Narsingdi</h3><p>GTA-র মতো system, map নরসিংদীর। Mission, গাড়ি, race, ব্যবসা, টাকা ইনকাম — সব আছে ধাপে ধাপে বানানো।</p><p><small>সৎ কথা: graphics এখনো cartoon-এর মতো simple 3D, real-এর মতো না।</small></p>');
+  fBtn(c,'💬 Game নিয়ে কথা বলো',()=>askKrythor('গেম বানানো কিভাবে শুরু করবো'),true);
+  fBtn(c,'💡 Game-এর আইডিয়া রাখো',()=>{F.ideas.unshift({id:uid(),text:'City of Narsingdi — নতুন আইডিয়া'});saveF();openFeature('ideas');});
+  const g=fCard('<h3>☑️ Game goal</h3><p>Game নিয়ে তোমার লক্ষ্য Goals-এ রাখো।</p>');
+  fBtn(g,'Goals খোলো',()=>openFeature('goals'));
+}
+function renderSpace(){
+  fHead('⊞ Create a space','নিজের ছোট জায়গা বানাও — নাম দাও, তারপর সেখানে chat / ছবি / আইডিয়া।');
+  const add=fCard('<h3>➕ নতুন space</h3>');
+  const n=fInput('Space-এর নাম (যেমন: ড্রোন প্রজেক্ট)');
+  const sel=document.createElement('select');sel.className='fsel';
+  sel.innerHTML='<option>💬 Chat</option><option>🖼️ ছবি</option><option>💡 আইডিয়া</option><option>🎮 গেম</option>';
+  add.append(n,sel);
+  fBtn(add,'Space বানাও',()=>{if(!n.value.trim())return;F.spaces.unshift({id:uid(),name:n.value.trim(),type:sel.value});saveF();renderSpace();},true);
+  if(!F.spaces.length)fbody.insertAdjacentHTML('beforeend','<div class="fempty">এখনো কোনো space নাই। উপরে নাম দিয়ে বানাও।</div>');
+  F.spaces.forEach(sp=>{
+    const c=fCard(`<h3>${escapeHtml(sp.type)} ${escapeHtml(sp.name)}</h3>`);
+    fBtn(c,'খোলো',()=>{
+      if(sp.type.includes('ছবি'))openTab('image');
+      else if(sp.type.includes('আইডিয়া'))openFeature('ideas');
+      else askKrythor(sp.name+' নিয়ে কথা বলতে চাই');
+    },true);
+    fBtn(c,'🗑 মুছো',()=>{F.spaces=F.spaces.filter(x=>x.id!==sp.id);saveF();renderSpace();});
+  });
+}
+function renderMessenger(){
+  fHead('◉ Messenger','সৎ কথা: Messenger এখনো Krythor-এর সাথে connect করা নাই। এখানে message লিখে draft save রাখো, copy করে Messenger-এ পাঠাও।');
+  const add=fCard('<h3>✉️ নতুন draft</h3>');
+  const to=fInput('কাকে পাঠাবে (নাম)');
+  const ta=document.createElement('textarea');ta.rows=3;ta.placeholder='Message লিখো…';
+  add.append(to,ta);
+  fBtn(add,'Draft save করো',()=>{if(!ta.value.trim())return;F.drafts.unshift({id:uid(),to:to.value.trim(),text:ta.value.trim()});saveF();renderMessenger();},true);
+  fBtn(add,'💬 Krythor লিখে দিক',()=>askKrythor((to.value.trim()||'বন্ধু')+'-কে একটা message লিখে দাও'));
+  if(!F.drafts.length)fbody.insertAdjacentHTML('beforeend','<div class="fempty">কোনো draft নাই।</div>');
+  F.drafts.forEach(d=>{
+    const c=fCard(`<h3>${escapeHtml(d.to||'Draft')}</h3><p>${escapeHtml(d.text)}</p>`);
+    fBtn(c,'⧉ Copy করো',e=>{navigator.clipboard?.writeText(d.text);e.target.textContent='✓ Copy হইছে';},true);
+    fBtn(c,'🗑 মুছো',()=>{F.drafts=F.drafts.filter(x=>x.id!==d.id);saveF();renderMessenger();});
+  });
+}
+function renderSettings(){
+  fHead('⚙️ Settings','Krythor-এর setting — voice, chat history, backup।');
+  const v=fCard('<h3>🔊 Voice</h3><p>Krythor voice-এ উত্তর দিবে কিনা।</p>');
+  fBtn(v,$('#speakToggle').checked?'Voice বন্ধ করো':'Voice চালু করো',()=>{$('#voiceNavBtn').click();renderSettings();},true);
+  const h=fCard(`<h3>💬 Chat history</h3><p>এই phone-এ ${history.length}টা message save আছে।</p>`);
+  fBtn(h,'নতুন chat শুরু করো',()=>{openTab('chat');$('#newChatBtn').click();});
+  fBtn(h,'History মুছে দাও',()=>{history=[];saveHistory();messagesEl.innerHTML='';addMsg('bot','History মুছে দিছি বন্ধু। নতুন করে শুরু করি 🔥');renderSettings();});
+  const b=fCard('<h3>⬇ আমার data backup</h3><p>Goals, Ideas, Library, Space, Draft — সব এক file-এ download করো।</p>');
+  fBtn(b,'Backup download',()=>{
+    const blob=new Blob([JSON.stringify(F,null,2)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='krythor-my-data.json';a.click();
+  },true);
+  const t=fCard('<h3>🧠 Training</h3><p>Krythor-কে শেখানো আর জ্ঞানের backup Training-এ।</p>');
+  fBtn(t,'Training খোলো',()=>openTab('train'));
+}
+const featureRender={feed:renderFeed,ideas:renderIdeas,goals:renderGoals,library:renderLibrary,
+  connectors:renderConnectors,network:renderNetwork,game:renderGame,space:renderSpace,
+  messenger:renderMessenger,settings:renderSettings};
+// Sidebar item গুলা এখন আসল feature page খুলবে
+Object.assign(sideActions,{
+  feed:()=>openFeature('feed'),ideas:()=>openFeature('ideas'),goals:()=>openFeature('goals'),
+  network:()=>openFeature('network'),library:()=>openFeature('library'),
+  connectors:()=>openFeature('connectors'),game:()=>openFeature('game'),
+  space:()=>openFeature('space'),messenger:()=>openFeature('messenger'),
+  savechat:()=>{saveSideChat();}
+});
+$('#sideSettings').onclick=()=>{closeSidebar();openFeature('settings');};
+// Side chats: বর্তমান chat save করে পরে আবার খোলা যায়
+function renderSideChats(){
+  const box=$('#sideChats');box.innerHTML='';
+  if(!F.sideChats.length){box.innerHTML='<p class="side-empty">They\'ll appear here if you start one.</p>';return;}
+  F.sideChats.forEach(sc=>{
+    const b=document.createElement('button');b.className='side-chat-item';
+    const label=document.createElement('span');label.textContent='💬 '+sc.title;
+    const del=document.createElement('span');del.className='fdel';del.textContent='🗑';
+    del.onclick=e=>{e.stopPropagation();F.sideChats=F.sideChats.filter(x=>x.id!==sc.id);saveF();renderSideChats();};
+    b.append(label,del);
+    b.onclick=()=>{
+      closeSidebar();openTab('chat');
+      history=sc.history.slice();saveHistory();messagesEl.innerHTML='';
+      history.forEach(h=>addMsg(h.role==='user'?'user':'bot',h.content));
+      
+    };
+    box.appendChild(b);
+  });
+}
+function saveSideChat(){
+  const first=history.find(h=>h.role==='user');
+  const title=(first?first.content:'নতুন chat').slice(0,34);
+  F.sideChats.unshift({id:uid(),title,history:history.slice(-60)});
+  F.sideChats=F.sideChats.slice(0,20);saveF();renderSideChats();
+  openSidebar();
+}
+renderSideChats();

@@ -1,0 +1,500 @@
+// Krythor — Hridoy's own trainable AI app. Plain Node, no dependencies.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const PUBLIC = path.join(__dirname, 'public');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const DATA_FILE = path.join(DATA_DIR, 'knowledge.json');
+const ADMIN_PASS = process.env.KRYTHOR_ADMIN_PASS || '';
+const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
+const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
+const GROQ_KEY = process.env.GROQ_API_KEY || '';
+
+function loadKnowledge() {
+  try {
+    const raw = fs.readFileSync(DATA_FILE, 'utf8');
+    const data = JSON.parse(raw);
+    if (Array.isArray(data.items)) return data;
+  } catch (e) { /* first run */ }
+  return { items: [
+    { id: 'seed-1', type: 'qa', question: 'তোমার নাম কি / what is your name', answer: 'আমার নাম Krythor 🔥 আমি Hridoy-এর নিজের AI। / My name is Krythor, Hridoy\'s own AI.', createdAt: new Date().toISOString() },
+    { id: 'seed-2', type: 'qa', question: 'তোমাকে কে বানিয়েছে / who made you', answer: 'আমাকে Hridoy বানিয়েছে, আর সে-ই আমাকে শেখায়। / Hridoy made me, and he trains me.', createdAt: new Date().toISOString() }
+  ]};
+}
+let knowledge = loadKnowledge();
+function saveKnowledge() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(DATA_FILE, JSON.stringify(knowledge, null, 2));
+}
+try { saveKnowledge(); } catch (e) { console.error('data save failed', e.message); }
+
+// ---------- fuzzy matching over trained knowledge ----------
+function norm(s) {
+  return String(s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+const STOP = new Set(['কি','কী','কিভাবে','কীভাবে','কেমন','কেন','কখন','কোথায়','কোথায়','কোনটা','বলব','বলবো','বলো','শেখাও','শিখাও','জানতে','চাই','আমি','তুমি','আমার','তোমার','এটা','এই','ওই','আর','বা','তে','এর','টা','গুলো','গুলা','হবে','হয়','হয়','করব','করবো','করতে','what','how','why','when','where','which','tell','me','please','the','a','an','is','are','do','does','can','i','you','my','to','of','in','on','for']);
+function tokens(s) { return new Set(norm(s).split(' ').filter(w => w.length > 1 && !STOP.has(w))); }
+function score(query, text) {
+  const q = norm(query), t = norm(text);
+  if (!q || !t) return 0;
+  if (q === t) return 1;
+  const qt = tokens(query), tt = tokens(text);
+  if (!qt.size || !tt.size) return 0;
+  let hit = 0;
+  qt.forEach(w => { if (tt.has(w)) hit++; });
+  if (!hit) return 0;
+  let s = hit / Math.sqrt(qt.size * tt.size);
+  if (tt.size >= 2 && ` ${q} `.includes(` ${t} `)) s = Math.max(s, 0.95);
+  if (qt.size >= 2 && ` ${t} `.includes(` ${q} `)) s = Math.max(s, 0.95);
+  return s;
+}
+function findTrained(message) {
+  // generic fun requests -> random item from that category, so jokes/stories/rhymes vary
+  const m = norm(message);
+  const funCat = (/^(sexy কথা|sexy kotha|সেক্সি কথা)/.test(m) && !/(উত্তর|reply|uttor|শুরু|কিভাবে|নিরাপত্তা|safety|কখন|না বললে)/.test(m)) ? 'sexy-romantic'
+    : /(জোকস|joke|হাসির)/.test(m) ? 'joke'
+    : /(গল্প|golpo|story)/.test(m) ? 'story'
+    : /(ছন্দ|ছড়া|chondo|chora|rhyme)/.test(m) ? 'rhyme'
+    : (/^(রোমান্টিক কথা|romantic kotha|প্রেমের কথা|ভালোবাসার কথা|মনের কথা)/.test(m) && !/(উত্তর|reply|uttor)/.test(m)) ? 'romantic' : null;
+  if (funCat) {
+    const pool = knowledge.items.filter(i => i.category === funCat);
+    if (pool.length) return { item: pool[Math.floor(Math.random() * pool.length)], score: 1 };
+  }
+  let best = null, bestScore = 0;
+  for (const item of knowledge.items) {
+    const fields = item.type === 'code'
+      ? [item.title, item.question]
+      : [item.question];
+    for (const f of fields) {
+      if (!f) continue;
+      // questions may hold several variants separated by /
+      for (const variant of String(f).split('/')) {
+        const s = score(message, variant);
+        if (s > bestScore) { bestScore = s; best = item; }
+      }
+    }
+  }
+  return bestScore >= 0.34 ? { item: best, score: bestScore } : null;
+}
+
+// ---------- built-in free smart replies ----------
+function isBengali(s) { return /[\u0980-\u09FF]/.test(s); }
+function builtinReply(message) {
+  const m = norm(message);
+  const bn = isBengali(message);
+  const has = (...words) => words.some(w => m.includes(w));
+
+  // simple math: 12+5, ১২+৫, what is 12*3
+  const digits = message.replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+  const math = digits.match(/(-?\d+(?:\.\d+)?)\s*([+\-*/x×])\s*(-?\d+(?:\.\d+)?)/);
+  if (math) {
+    const a = parseFloat(math[1]), b = parseFloat(math[3]);
+    const op = math[2];
+    let r = null;
+    if (op === '+') r = a + b; else if (op === '-') r = a - b;
+    else if (op === '*' || op === 'x' || op === '×') r = a * b;
+    else if (op === '/' && b !== 0) r = a / b;
+    if (r !== null) return `${a} ${op} ${b} = ${Math.round(r * 10000) / 10000}`;
+  }
+  if (has('hello', 'hi', 'hey', 'হ্যালো', 'আসসালামু', 'salam', 'হাই'))
+    return bn ? 'হ্যালো বন্ধু! আমি Krythor 🔥 বলো, কি করতে পারি তোমার জন্য?' : 'Hello friend! I am Krythor 🔥 How can I help you?';
+  if (has('কেমন আছ', 'how are you', 'kemon acho'))
+    return bn ? 'আমি ভালো আছি! তুমি কেমন আছো?' : "I'm doing great! How are you?";
+  if (has('তোমার নাম', 'your name', 'tomar nam'))
+    return bn ? 'আমার নাম Krythor 🔥 Hridoy-এর নিজের AI।' : "My name is Krythor 🔥 Hridoy's own AI.";
+  if (has('কে বানিয়েছে', 'who made you', 'কে তৈরি'))
+    return bn ? 'আমাকে Hridoy বানিয়েছে, সে-ই আমাকে শেখায়।' : 'Hridoy made me, and he trains me.';
+  if (has('সময়', 'কয়টা বাজে', 'what time', 'time now')) {
+    const t = new Date().toLocaleTimeString(bn ? 'bn-BD' : 'en-US', { timeZone: 'Asia/Riyadh' });
+    return bn ? `এখন সৌদি সময় ${t}` : `Saudi time now: ${t}`;
+  }
+  if (has('তারিখ', 'আজ কি বার', 'what date', 'today')) {
+    const d = new Date().toLocaleDateString(bn ? 'bn-BD' : 'en-US', { timeZone: 'Asia/Riyadh', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    return bn ? `আজ ${d}` : `Today is ${d}`;
+  }
+  if (has('ধন্যবাদ', 'thank'))
+    return bn ? 'তোমাকেও ধন্যবাদ বন্ধু 😊' : "You're welcome 😊";
+  if (has('বাই', 'bye', 'আল্লাহ হাফেজ', 'goodbye'))
+    return bn ? 'আল্লাহ হাফেজ বন্ধু! আবার কথা হবে 👋' : 'Goodbye friend! Talk soon 👋';
+  if (has('কি করতে পারো', 'what can you do', 'help', 'সাহায্য'))
+    return bn
+      ? 'আমি chat করতে পারি, voice-এ কথা বলতে পারি, ছবি বানাতে পারি, ভিডিও বানাতে পারি। আর Hridoy আমাকে Training panel থেকে নতুন জিনিস শেখাতে পারে — শেখানো জিনিস আমি ভুলি না।'
+      : 'I can chat, talk by voice, make images and videos. Hridoy can also train me from the Training panel — I never forget what he teaches me.';
+  if (has('code', 'কোড', 'html', 'javascript', 'function', 'button', 'বাটন')) {
+    return bn
+      ? 'একটা simple উদাহরণ দিচ্ছি:\n\n```html\n<button onclick="alert(\'হ্যালো!\')">Click me</button>\n```\n\nআরো নির্দিষ্ট code চাইলে বলো কোনটা। Hridoy চাইলে Training panel-এ নিজের code শিখিয়েও রাখতে পারে, তখন আমি সেটাই দেব।'
+      : 'Here is a simple example:\n\n```html\n<button onclick="alert(\'Hello!\')">Click me</button>\n```\n\nTell me exactly which code you need. Hridoy can also teach me his own code in the Training panel, and I will return that.';
+  }
+  if (has('ছবি', 'image', 'picture', 'draw', 'আঁক'))
+    return bn ? 'ছবি বানাতে chat-এই বলো “একটা বিড়ালের ছবি বানাও”, অথবা 🖼️ Image tab-এ style/size বেছে Generate চাপ দাও। শিখতে চাইলে বলো “ছবি বানানো শেখাও”।' : 'Say “make an image of a cat” right here in chat, or use the 🖼️ Image tab with style/size. Say “teach image making” to learn.';
+  if (has('video', 'ভিডিও'))
+    return bn ? 'ভিডিও বানাতে chat-এই বলো “মেঘনা নদীর ভিডিও বানাও”, অথবা 🎬 Video tab-এ template (Sad/Romantic/Birthday/ঈদ…), ছবি, effect আর সুর বেছে বানিয়ে download করো। শিখতে চাইলে বলো “ভিডিও বানানো শেখাও”।' : 'Say “make a video of a river sunset” right here, or use the 🎬 Video tab with templates, effects and music. Say “teach video making” to learn.';
+  if (has('শেখা', 'train', 'training', 'ট্রেনিং'))
+    return bn ? 'Hridoy Training tab থেকে আমাকে প্রশ্ন-উত্তর আর code শেখাতে পারে। শেখানো জিনিস আমার নিজের কাছে save থাকে।' : 'Hridoy can teach me questions, answers and code from the Training tab. What he teaches is saved in my own storage.';
+  return null;
+}
+
+// ---------- real AI providers (only when server env key exists) ----------
+async function openaiChat(message, history) {
+  const messages = [
+    { role: 'system', content: 'You are Krythor, Hridoy\'s own AI assistant. Reply in the same language the user writes in (Bengali, Banglish or English). Be helpful and honest.' },
+    ...(Array.isArray(history) ? history.slice(-10) : []),
+    { role: 'user', content: message }
+  ];
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` },
+    body: JSON.stringify({ model: process.env.OPENAI_MODEL || 'gpt-4o-mini', messages })
+  });
+  if (!res.ok) throw new Error('openai ' + res.status);
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content || '';
+}
+async function geminiChat(message) {
+  const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts: [{ text: `You are Krythor, Hridoy's own AI assistant. Reply in the same language the user writes in (Bengali, Banglish or English).\n\nUser: ${message}` }] }] })
+  });
+  if (!res.ok) throw new Error('gemini ' + res.status);
+  const data = await res.json();
+  return data.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+}
+async function groqChat(message, history) {
+  const messages = [
+    { role: 'system', content: 'You are Krythor, Hridoy\'s own AI assistant. Reply in the same language the user writes in (Bengali, Banglish or English). Be helpful and honest.' },
+    ...(Array.isArray(history) ? history.slice(-10) : []),
+    { role: 'user', content: message }
+  ];
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${GROQ_KEY}` },
+    body: JSON.stringify({ model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile', messages })
+  });
+  if (!res.ok) throw new Error('groq ' + res.status);
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content || '';
+}
+async function openaiImage(prompt) {
+  const res = await fetch('https://api.openai.com/v1/images/generations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` },
+    body: JSON.stringify({ model: process.env.OPENAI_IMAGE_MODEL || 'gpt-image-1', prompt, size: '1024x1024' })
+  });
+  if (!res.ok) throw new Error('openai image ' + res.status);
+  const data = await res.json();
+  const first = data.data?.[0] || {};
+  if (first.url) return first.url;
+  if (first.b64_json) return 'data:image/png;base64,' + first.b64_json;
+  throw new Error('no image');
+}
+
+
+// ---------- image making (taught: styles, sizes, Bengali prompts) ----------
+const IMAGE_STYLES = {
+  realistic: 'photorealistic, ultra detailed, natural light, DSLR photo, sharp focus',
+  anime: 'anime style, clean line art, vibrant colors, cel shading',
+  cartoon: 'cute cartoon style, bold outlines, bright colors, simple shapes',
+  '3d': '3D render, pixar style, soft studio lighting, octane render',
+  digital: 'digital painting, concept art, dramatic lighting, highly detailed',
+  oil: 'oil painting on canvas, visible brush strokes, classical art, warm colors',
+  watercolor: 'watercolor painting, soft pastel colors, paper texture',
+  cyberpunk: 'cyberpunk style, neon pink and blue lights, futuristic, cinematic',
+  none: ''
+};
+const IMAGE_SIZES = {
+  square: [1024, 1024], portrait: [832, 1152], landscape: [1152, 832],
+  wallpaper: [768, 1344], wide: [1344, 768]
+};
+// common Bengali words -> English, so Bengali prompts work too
+const BN_WORDS = {
+  'বিড়াল':'cat','কুকুর':'dog','পাখি':'bird','মাছ':'fish','হাতি':'elephant','ঘোড়া':'horse','গরু':'cow','ছাগল':'goat','মুরগি':'chicken','হাঁস':'duck','বাঘ':'tiger','সিংহ':'lion','প্রজাপতি':'butterfly',
+  'নদী':'river','মেঘনা':'Meghna river','গ্রাম':'village','শহর':'city','ঢাকা':'Dhaka','নরসিংদী':'Narsingdi','বাংলাদেশ':'Bangladesh','পাহাড়':'mountain','সমুদ্র':'sea','বন':'forest','মাঠ':'field','ধান':'paddy field','পুকুর':'pond','নৌকা':'wooden boat','জাহাজ':'ship','সেতু':'bridge','রাস্তা':'road','বাড়ি':'house','ঘর':'house','মসজিদ':'mosque','মন্দির':'temple','স্কুল':'school','বাজার':'bazaar market',
+  'গাছ':'tree','ফুল':'flowers','গোলাপ':'rose','সূর্য':'sun','চাঁদ':'moon','তারা':'stars','আকাশ':'sky','মেঘ':'clouds','বৃষ্টি':'rain','সূর্যাস্ত':'sunset','সকাল':'morning','রাত':'night','সন্ধ্যা':'evening','কুয়াশা':'fog',
+  'ছেলে':'boy','মেয়ে':'girl','মানুষ':'person','বুড়ো':'old man','শিশু':'child','রাজা':'king','রানী':'queen','বন্ধু':'friend','মা':'mother','বাবা':'father',
+  'গাড়ি':'car','বাইক':'motorcycle','রিকশা':'rickshaw','বাস':'bus','ট্রেন':'train','বিমান':'airplane','হেলিকপ্টার':'helicopter','ড্রোন':'drone','রোবট':'robot',
+  'লাল':'red','নীল':'blue','সবুজ':'green','হলুদ':'yellow','কালো':'black','সাদা':'white','সোনালি':'golden','গোলাপি':'pink','বেগুনি':'purple','কমলা':'orange',
+  'সুন্দর':'beautiful','বড়':'big','ছোট':'small','শক্তিশালী':'powerful','হাসি':'smiling','হাসছে':'smiling','দৌড়':'running','বসে':'sitting','দাঁড়িয়ে':'standing','খেলছে':'playing','উড়ছে':'flying','সাঁতার':'swimming',
+  'খাবার':'food','বিরিয়ানি':'biryani','চা':'tea','আম':'mango','কলা':'banana','নারকেল':'coconut tree','তালগাছ':'palm tree','বটগাছ':'banyan tree','সরিষা':'mustard flower field','শাড়ি':'saree','পাঞ্জাবি':'panjabi outfit','ঈদ':'Eid','রমজান':'Ramadan','ভালোবাসা':'romantic love','পাড়ে':'river bank','পাড়':'river bank','ক্ষেত':'field','সরিষা ক্ষেত':'mustard flower field','আগুন':'fire','বরফ':'snow','মরুভূমি':'desert','দ্বীপ':'island','ঝর্ণা':'waterfall','লেক':'lake'
+};
+function translateBnPrompt(text) {
+  let out = ' ' + text + ' ';
+  for (const [bn, en] of Object.entries(BN_WORDS).sort((a, b) => b[0].length - a[0].length)) out = out.split(bn).join(' ' + en + ' ');
+  // drop remaining Bengali script words the dictionary does not know
+  out = out.replace(/[\u0980-\u09FF]+/g, ' ').replace(/\s+/g, ' ').trim();
+  out = out.replace(/\b(\w+)( \1\b)+/gi, '$1'); // drop repeated words
+  return out;
+}
+const SURPRISE_PROMPTS = [
+  'a cute robot holding a red balloon in a Bangladeshi village, 3D render, sunset',
+  'Meghna river at sunset, wooden boat and fishermen casting net, photorealistic',
+  'a baby elephant playing in rain, cartoon style, bright colors',
+  'a futuristic city on a river island, neon lights, digital art',
+  'a kingfisher bird over a green pond, nature photography, sharp focus',
+  'a cozy village house beside a pond, mango tree, morning fog, Bangladesh',
+  'a black sports car on a night highway, neon city, cinematic photo',
+  'a girl in red saree in a mustard flower field, anime style, blue sky',
+  'a powerful warrior king on a mountain, dramatic clouds, digital painting',
+  'a tea stall by a river ghat at evening, warm lantern light, photorealistic'
+];
+function buildImage(prompt, style, size) {
+  let clean = String(prompt || '').trim().slice(0, 500);
+  if (/[\u0980-\u09FF]/.test(clean)) {
+    const translated = translateBnPrompt(clean);
+    if (translated) clean = translated;
+  }
+  const styleKey = IMAGE_STYLES[style] !== undefined ? style : 'realistic';
+  const sizeKey = IMAGE_SIZES[size] ? size : 'square';
+  const [w, h] = IMAGE_SIZES[sizeKey];
+  const full = [clean, IMAGE_STYLES[styleKey], 'high quality, detailed'].filter(Boolean).join(', ');
+  const seed = Math.floor(Math.random() * 1000000);
+  return {
+    promptUsed: full, style: styleKey, size: sizeKey, seed,
+    url: `https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=${w}&height=${h}&seed=${seed}&model=flux&nologo=true`
+  };
+}
+// chat: "একটা বিড়ালের ছবি বানাও" -> make the image right in chat
+function imageIntent(message) {
+  const m = String(message || '').trim();
+  if (/(শেখাও|শিখাও|কিভাবে|কীভাবে|কেমন করে|নিয়ম|prompt|teach|how to|tips)/i.test(m)) return null;
+  if (/surprise|সারপ্রাইজ|random/i.test(m) && /(ছবি|পিক|image|picture)/i.test(m))
+    return { prompt: SURPRISE_PROMPTS[Math.floor(Math.random() * SURPRISE_PROMPTS.length)], style: 'none' };
+  const match = m.match(/^(?:একটা|একটি)?\s*(.+?)\s*(?:এর|র)?\s*(?:ছবি|পিক|image|picture|photo)\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|দাও|আঁকো|আকো|make|draw|generate)?\s*[.!]?$/i)
+    || m.match(/^(?:ছবি|পিক|image|picture)\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|make|draw|generate)\s*[:\-]?\s*(.+)$/i)
+    || m.match(/^(?:make|draw|generate)\s+(?:an?\s+)?(?:image|picture|photo)\s+(?:of\s+)?(.+)$/i);
+  if (!match) return null;
+  let subject = match[1].trim().replace(/^(একটা|একটি|a|an|the)\s+/i, '');
+  if (!subject || subject.length < 2) return null;
+  let style = 'realistic';
+  if (/anime|অ্যানিমে/i.test(m)) style = 'anime';
+  else if (/cartoon|কার্টুন/i.test(m)) style = 'cartoon';
+  else if (/3d|থ্রিডি/i.test(m)) style = '3d';
+  else if (/oil|তৈলচিত্র/i.test(m)) style = 'oil';
+  else if (/watercolor|জলরং/i.test(m)) style = 'watercolor';
+  else if (/cyberpunk|neon|নিয়ন/i.test(m)) style = 'cyberpunk';
+  else if (/digital|ডিজিটাল/i.test(m)) style = 'digital';
+  return { prompt: subject, style };
+}
+
+// chat: "মেঘনা নদীর ভিডিও বানাও" -> Video tab-এ ছবিসহ animated video
+function videoIntent(message) {
+  const m = String(message || '').trim();
+  if (/(শেখাও|শিখাও|কিভাবে|কীভাবে|কেমন করে|নিয়ম|prompt|teach|how to|tips|viral|copyright|ইনকাম|income)/i.test(m)) return null;
+  const match = m.match(/^(?:একটা|একটি)?\s*(.+?)\s*(?:এর|র)?\s*(?:ভিডিও|video|reel|রিল)\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|দাও|make|create)?\s*[.!]?$/i)
+    || m.match(/^(?:ভিডিও|video|reel|রিল)\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|make|create)\s*[:\-]?\s*(.+)$/i)
+    || m.match(/^(?:make|create)\s+(?:a\s+)?(?:video|reel)\s+(?:of\s+)?(.+)$/i);
+  if (!match) return null;
+  let subject = match[1].trim().replace(/^(একটা|একটি|a|an|the)\s+/i, '');
+  if (!subject || subject.length < 2) return null;
+  let template = null;
+  if (/sad|দুঃখ|কষ্ট|একা|বৃষ্টি/i.test(m)) template = 'sad';
+  else if (/romantic|রোমান্টিক|প্রেম|ভালোবাসা/i.test(m)) template = 'romantic';
+  else if (/birthday|জন্মদিন/i.test(m)) template = 'birthday';
+  else if (/eid|ঈদ|রমজান/i.test(m)) template = 'eid';
+  else if (/motivation|অনুপ্রেরণা/i.test(m)) template = 'motivation';
+  else if (/lyrics|গানের লাইন/i.test(m)) template = 'lyrics';
+  else if (/business|ব্যবসা|অফার|product|পণ্য/i.test(m)) template = 'business';
+  else if (/news|খবর/i.test(m)) template = 'news';
+  const img = buildImage(subject, 'realistic', 'wallpaper');
+  return { subject, template, text: template ? null : subject, imageUrl: img.url, promptUsed: img.promptUsed };
+}
+
+// ---------- http helpers ----------
+function sendJson(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > 5 * 1024 * 1024) { reject(new Error('too big')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
+      catch (e) { reject(new Error('bad json')); }
+    });
+    req.on('error', reject);
+  });
+}
+function isAdmin(req) {
+  if (!ADMIN_PASS) return false;
+  const given = req.headers['x-admin-pass'] || '';
+  return given.length === ADMIN_PASS.length &&
+    crypto.timingSafeEqual(Buffer.from(given), Buffer.from(ADMIN_PASS));
+}
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const p = url.pathname;
+  try {
+    if (p === '/api/status') {
+      return sendJson(res, 200, {
+        ok: true, name: 'Krythor',
+        ai: OPENAI_KEY ? 'openai' : GEMINI_KEY ? 'gemini' : GROQ_KEY ? 'groq' : 'free',
+        adminConfigured: Boolean(ADMIN_PASS),
+        trainedItems: knowledge.items.length
+      });
+    }
+    if (p === '/api/topics') {
+      const cats = {};
+      for (const i of knowledge.items) {
+        const c = i.category || 'other';
+        cats[c] = (cats[c] || 0) + 1;
+      }
+      return sendJson(res, 200, { ok: true, topics: cats, trainedItems: knowledge.items.length });
+    }
+    if (p === '/api/chat' && req.method === 'POST') {
+      const { message, history } = await readBody(req);
+      if (!message || !String(message).trim()) return sendJson(res, 400, { error: 'message required' });
+      const msg = String(message).trim().slice(0, 4000);
+      // 0) video request in chat -> open Video tab and make it there
+      const vidReq = videoIntent(msg);
+      if (vidReq) {
+        return sendJson(res, 200, {
+          reply: isBengali(msg) ? 'ভিডিও বানাচ্ছি বন্ধু 🎬 Video tab খুলছি — ছবি আসলে নিজে নিজেই ভিডিও হবে, শেষে ⬇ Download চাপ দিও।' : 'Making your video 🎬 opening the Video tab — press ⬇ Download when it finishes.',
+          source: 'video', videoRequest: vidReq
+        });
+      }
+      // 0b) image request in chat -> make it right here
+      const imgReq = imageIntent(msg);
+      if (imgReq) {
+        const img = buildImage(imgReq.prompt, imgReq.style, 'square');
+        return sendJson(res, 200, {
+          reply: isBengali(msg) ? 'ছবি বানাচ্ছি বন্ধু 🎨 একটু অপেক্ষা করো, নিচে আসছে…' : 'Making your image 🎨 wait a moment…',
+          source: 'image', imageUrl: img.url, promptUsed: img.promptUsed
+        });
+      }
+      // 1) trained knowledge first — Krythor never forgets what Hridoy taught
+      const trained = findTrained(msg);
+      if (trained) {
+        const it = trained.item;
+        const reply = it.type === 'code'
+          ? `${it.explanation || it.title || ''}\n\n\`\`\`${it.language || ''}\n${it.code || ''}\n\`\`\``.trim()
+          : it.answer;
+        return sendJson(res, 200, { reply, source: 'trained' });
+      }
+      // 2) real AI if a key is configured on the server (try each, fall through on failure)
+      const providers = [
+        OPENAI_KEY && ['openai', () => openaiChat(msg, history)],
+        GEMINI_KEY && ['gemini', () => geminiChat(msg)],
+        GROQ_KEY && ['groq', () => groqChat(msg, history)]
+      ].filter(Boolean);
+      for (const [name, fn] of providers) {
+        try {
+          const reply = await fn();
+          if (reply) return sendJson(res, 200, { reply, source: name });
+        } catch (e) { console.error('AI provider error:', name, e.message); }
+      }
+      // 3) built-in free replies
+      const reply = builtinReply(msg) || (isBengali(msg)
+        ? 'এটা আমি এখনো শিখিনি বন্ধু। Hridoy Training panel থেকে শিখিয়ে দিলে আমি মনে রাখবো, আর ভুলবো না।'
+        : "I haven't learned that yet. If Hridoy teaches me in the Training panel, I will remember it forever.");
+      return sendJson(res, 200, { reply, source: 'free' });
+    }
+    if (p === '/api/image' && req.method === 'POST') {
+      const { prompt, style, size, surprise } = await readBody(req);
+      const subject = surprise
+        ? SURPRISE_PROMPTS[Math.floor(Math.random() * SURPRISE_PROMPTS.length)]
+        : String(prompt || '').trim();
+      if (!subject) return sendJson(res, 400, { error: 'prompt required' });
+      const img = buildImage(subject, surprise ? 'none' : style, size);
+      if (OPENAI_KEY) {
+        try { return sendJson(res, 200, { url: await openaiImage(img.promptUsed), source: 'openai', promptUsed: img.promptUsed, style: img.style, size: img.size }); }
+        catch (e) { console.error('image error:', e.message); }
+      }
+      return sendJson(res, 200, { url: img.url, source: 'pollinations-free', promptUsed: img.promptUsed, style: img.style, size: img.size, seed: img.seed });
+    }
+    // ----- training (admin only) -----
+    if (p.startsWith('/api/train') || p.startsWith('/api/knowledge') || p === '/api/export' || p === '/api/import') {
+      if (!ADMIN_PASS) return sendJson(res, 503, { error: 'admin_not_configured', message: 'Set KRYTHOR_ADMIN_PASS in Render Environment first.' });
+      if (!isAdmin(req)) return sendJson(res, 401, { error: 'wrong_password' });
+      if (p === '/api/train' && req.method === 'POST') {
+        const body = await readBody(req);
+        const type = ['qa', 'code', 'correction'].includes(body.type) ? body.type : 'qa';
+        const item = { id: crypto.randomUUID(), type, category: String(body.category || 'other').trim().slice(0, 40) || 'other', createdAt: new Date().toISOString() };
+        if (type === 'code') {
+          item.title = String(body.title || '').trim();
+          item.question = String(body.question || body.title || '').trim();
+          item.code = String(body.code || '');
+          item.language = String(body.language || '').trim();
+          item.explanation = String(body.explanation || '').trim();
+          if (!item.title || !item.code.trim()) return sendJson(res, 400, { error: 'title and code required' });
+        } else {
+          item.question = String(body.question || '').trim();
+          item.answer = String(body.answer || '').trim();
+          if (!item.question || !item.answer) return sendJson(res, 400, { error: 'question and answer required' });
+        }
+        // correction replaces an older item with the same question
+        if (type === 'correction') {
+          knowledge.items = knowledge.items.filter(i => norm(i.question) !== norm(item.question));
+        }
+        knowledge.items.push(item);
+        saveKnowledge();
+        return sendJson(res, 200, { ok: true, item, trainedItems: knowledge.items.length });
+      }
+      if (p === '/api/knowledge' && req.method === 'GET') {
+        return sendJson(res, 200, { items: knowledge.items });
+      }
+      if (p.startsWith('/api/knowledge/') && req.method === 'DELETE') {
+        const id = decodeURIComponent(p.slice('/api/knowledge/'.length));
+        const before = knowledge.items.length;
+        knowledge.items = knowledge.items.filter(i => i.id !== id);
+        saveKnowledge();
+        return sendJson(res, 200, { ok: true, removed: before - knowledge.items.length });
+      }
+      if (p === '/api/export' && req.method === 'GET') {
+        return sendJson(res, 200, { app: 'Krythor', exportedAt: new Date().toISOString(), items: knowledge.items });
+      }
+      if (p === '/api/import' && req.method === 'POST') {
+        const body = await readBody(req);
+        const items = Array.isArray(body.items) ? body.items : null;
+        if (!items) return sendJson(res, 400, { error: 'items array required' });
+        const seen = new Set(knowledge.items.map(i => i.id));
+        let added = 0;
+        for (const it of items) {
+          if (!it || typeof it !== 'object') continue;
+          const item = { ...it, id: it.id && !seen.has(it.id) ? it.id : crypto.randomUUID() };
+          knowledge.items.push(item); seen.add(item.id); added++;
+        }
+        saveKnowledge();
+        return sendJson(res, 200, { ok: true, added, trainedItems: knowledge.items.length });
+      }
+      return sendJson(res, 404, { error: 'not found' });
+    }
+    if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'not found' });
+
+    // Krythor logo: exact original image, stored as text for GitHub
+    if (url.pathname === '/logo.jpg') {
+      try {
+        const b64 = fs.readFileSync(path.join(PUBLIC, 'logo.b64.txt'), 'utf8').trim();
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+        return res.end(Buffer.from(b64, 'base64'));
+      } catch (e) { /* fall through */ }
+    }
+    // static files
+    let file = p === '/' ? '/index.html' : p;
+    const full = path.normalize(path.join(PUBLIC, file));
+    if (!full.startsWith(PUBLIC)) { res.writeHead(403); return res.end('Forbidden'); }
+    fs.readFile(full, (err, data) => {
+      if (err) {
+        fs.readFile(path.join(PUBLIC, 'index.html'), (e2, html) => {
+          if (e2) { res.writeHead(404); return res.end('Not found'); }
+          res.writeHead(200, { 'Content-Type': MIME['.html'] }); res.end(html);
+        });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
+      res.end(data);
+    });
+  } catch (e) {
+    console.error(e);
+    sendJson(res, 500, { error: 'server error' });
+  }
+});
+
+server.listen(PORT, () => console.log(`Krythor running on port ${PORT} (AI: ${OPENAI_KEY ? 'openai' : GEMINI_KEY ? 'gemini' : 'free'}, trained: ${knowledge.items.length})`));
