@@ -180,41 +180,52 @@
   </section>
 </main>
 <nav class="bottom-nav" aria-label="Krythor">
-  <button data-tab="chat" class="tab active" aria-label="Chat"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg></span></button>
-  <button data-tab="image" class="tab" aria-label="Image"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg></span></button>
-  <button data-tab="video" class="tab" aria-label="Video"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="15" height="14" rx="3"/><path d="m17 10 5-3v10l-5-3"/><path d="m10 9 4 3-4 3z" fill="currentColor" stroke="none"/></svg></span></button>
-  <button data-tab="train" class="tab" aria-label="Training"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12.5 2.5 2.5L16 9.5"/></svg></span></button>
-  <button id="voiceNavBtn" class="nav-voice off" aria-label="Voice on/off"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span></button>
+  <button data-tab="chat" title="Chat" class="tab active" aria-label="Chat"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg></span></button>
+  <button data-tab="image" title="Image" class="tab" aria-label="Image"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg></span></button>
+  <button data-tab="video" title="Video" class="tab" aria-label="Video"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="15" height="14" rx="3"/><path d="m17 10 5-3v10l-5-3"/><path d="m10 9 4 3-4 3z" fill="currentColor" stroke="none"/></svg></span></button>
+  <button data-tab="train" title="Training" class="tab" aria-label="Training"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12.5 2.5 2.5L16 9.5"/></svg></span></button>
+  <button id="voiceNavBtn" class="nav-voice off" title="Voice on/off" aria-label="Voice on/off"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></span></button>
 </nav>
-<!-- Sidebar menu (screenshot-style; logo unchanged) -->
+<!-- Sidebar menu — Muse-style sections; logo unchanged, no lighting -->
 <div id="sidebarOverlay" class="sidebar-overlay hidden"></div>
 <aside id="sidebar" class="sidebar" aria-hidden="true" aria-label="Krythor menu">
-  <div class="side-title">Krythor</div>
-  <p class="side-reorder">Press and hold to reorder</p>
+  <div class="side-head">
+    <img class="side-logo" src="/logo.jpg" alt="Krythor logo" width="52" height="52">
+    <div class="side-head-text">
+      <div class="side-title">Krythor</div>
+      <div class="side-subtitle">Hridoy's own AI</div>
+    </div>
+  </div>
+  <div id="sideStatus" class="side-status">Checking status…</div>
   <nav class="side-nav">
     <button class="side-item active" data-action="main"><span class="side-ico">💬</span>Main chat</button>
     <button class="side-item" data-action="feed"><span class="side-ico">🗞️</span>Feed</button>
     <button class="side-item" data-action="ideas"><span class="side-ico">💡</span>Ideas</button>
     <button class="side-item" data-action="goals"><span class="side-ico">☑️</span>Goals</button>
+    <button class="side-item" data-action="library"><span class="side-ico">▦</span>Library</button>
     <button class="side-item" data-action="network"><span class="side-ico">👥</span>Krythor Network</button>
     <div class="side-sep"></div>
+    <div class="side-label">CREATE</div>
+    <button class="side-item" data-action="image"><span class="side-ico">🖼️</span>Image</button>
+    <button class="side-item" data-action="video"><span class="side-ico">🎬</span>Video</button>
+    <button class="side-item" data-action="voice"><span class="side-ico">🎙️</span>Voice</button>
+    <button class="side-item" data-action="training"><span class="side-ico">🧠</span>Training</button>
+    <div class="side-sep"></div>
     <div class="side-label">MORE</div>
-    <button class="side-item" data-action="library"><span class="side-ico">▦</span>Library</button>
     <button class="side-item" data-action="connectors"><span class="side-ico">🔌</span>Connectors</button>
     <button class="side-item" data-action="game"><span class="side-ico">🎮</span>Narsingdi Game</button>
-    <button class="side-item muted-item" data-action="space"><span class="side-ico">⊞</span>Create a space</button>
-    <div class="side-sep"></div>
-    <div class="side-label">CHANNELS</div>
+    <button class="side-item" data-action="space"><span class="side-ico">⊞</span>Create a space</button>
     <button class="side-item" data-action="messenger"><span class="side-ico">◉</span>Messenger<span class="side-dot"></span></button>
+    <button class="side-item" data-action="settings"><span class="side-ico">⚙️</span>Settings</button>
     <div class="side-sep"></div>
     <div class="side-label">HISTORY</div>
     <div id="sideChats"></div>
     <button class="side-item" data-action="savechat"><span class="side-ico">✎</span>Save this chat</button>
   </nav>
   <div class="side-bottom">
-    <button id="sideSettings" class="side-round" aria-label="Settings">⚙️</button>
+    <button id="sideSettings" class="side-round" aria-label="Settings" title="Settings">⚙️</button>
     <label class="side-search"><span>⌕</span><input id="sideSearch" type="text" placeholder="Search"></label>
-    <button id="sideNew" class="side-round" aria-label="New chat">✎</button>
+    <button id="sideNew" class="side-round" aria-label="New chat" title="New chat">✎</button>
   </div>
 </aside>
 <script src="/app.js"></script>

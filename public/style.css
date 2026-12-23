@@ -179,3 +179,23 @@ main{flex:1;min-height:0;width:100%;padding-bottom:0;display:flex;flex-direction
 .side-chat-item.active{background:#232325}
 .side-chat-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side-chat-time{color:#6e6e73;font-size:12px;flex:none}
+
+/* Muse-like polish: tidy sidebar, cards, focus (logo untouched, no lighting) */
+.side-head{display:flex;align-items:center;gap:14px;margin:2px 2px 12px}
+.side-logo{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none}
+.side-head .side-title{margin:0;font-size:27px;line-height:1.1}
+.side-subtitle{color:#8e8e93;font-size:13px;margin-top:2px}
+.side-status{align-self:flex-start;background:#1c1c1e;border:1px solid #2c2c2e;color:#d8d8de;border-radius:999px;padding:6px 13px;font-size:13px;margin:0 2px 16px}
+.side-item{font-size:17px;padding:11px 13px;border-radius:14px}
+.side-item:hover{background:#1c1c1e}
+.side-item.active{background:#232325}
+.side-label{margin-top:4px}
+.feature-head{position:sticky;top:0;background:rgba(0,0,0,.92);backdrop-filter:blur(8px);padding:10px 0;z-index:3}
+.fcard{border-radius:22px;padding:17px}
+.fcard h3{font-size:17px}
+.frow .ghost,.frow .primary{border-radius:999px;padding:9px 16px;font-size:14px}
+.primary{background:#fff;color:#000}
+.chips button{border-radius:999px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid #0a84ff;outline-offset:2px}
+.messages::-webkit-scrollbar,.panel::-webkit-scrollbar,.sidebar::-webkit-scrollbar{width:0;height:0}
+@media(prefers-reduced-motion:reduce){.work-spinner{animation:none}.sidebar{transition:none}}
