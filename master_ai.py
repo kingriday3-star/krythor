@@ -55,6 +55,19 @@ def load_lessons():
         return ""
 
 
+def fish_feed_calculator():
+    fish = int(input("পুকুরে মাছ কয়টা? "))
+    weight = float(input("একটা মাছের গড় ওজন (গ্রাম)? "))
+    rate = float(input("ওজনের কত % খাবার দিবা? "))
+    price = float(input("১ কেজি খাবারের দাম? "))
+    total = fish * weight / 1000
+    daily = total * rate / 100
+    print(f"\nপুকুরে মোট মাছ: {total:.1f} কেজি")
+    print(f"দিনে খাবার: {daily:.2f} কেজি")
+    print(f"সকাল ও বিকালে: {daily / 2:.2f} কেজি করে")
+    print(f"৩০ দিনে খরচ: {daily * 30 * price:.0f} টাকা")
+
+
 def ask(history):
     data = json.dumps({"model": MODEL, "messages": history, "stream": False})
     req = urllib.request.Request(
@@ -71,12 +84,19 @@ def main():
     print("AI চালু হয়েছে। অঞ্চল:", region, "| বদলাতে: অঞ্চল: জায়গার নাম")
     print("শেখাতে: শেখো: ...  | উত্তর রাখতে: সেভ")
     print("আলাপ মুছতে: নতুন  | বন্ধ করতে: বন্ধ")
+    print("মাছের খাবার হিসাব করতে লেখো: মাছের হিসাব")
     while True:
         text = input("\nতুমি: ").strip()
         if not text:
             continue
         if text in ("বন্ধ", "exit"):
             break
+        if text in ("মাছের হিসাব", "মাছের খাবার হিসাব", "fish feed"):
+            try:
+                fish_feed_calculator()
+            except ValueError:
+                print("শুধু সংখ্যা দাও বন্ধু।")
+            continue
         if text == "নতুন":
             history = []
             print("নতুন আলাপ শুরু।")

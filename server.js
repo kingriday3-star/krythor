@@ -124,6 +124,47 @@ function findTrained(message) {
 }
 
 
+// ---------- fish pond feed calculator (Hridoy's code) ----------
+// total kg = fish * avg weight(g) / 1000; daily = total * rate% / 100;
+// morning/evening = daily/2; 30-day cost = daily * 30 * price per kg
+function fishFeedReply(message) {
+  const raw = String(message || '');
+  const bnDigits = '০১২৩৪৫৬৭৮৯';
+  const s = raw.replace(/[০-৯]/g, d => bnDigits.indexOf(d)).replace(/,/g, '');
+  const low = s.toLowerCase();
+  const isFish = /(মাছ|পুকুর|fish|pond|mach|pukur)/.test(low) && /(খাবার|feed|khabar|হিসাব|hisab|calculator|ক্যালকুলেটর|formula|সূত্র)/.test(low);
+  if (!isFish) return null;
+  const formula = '🐟 মাছের খাবারের সূত্র বন্ধু:\n' +
+    'মোট মাছ (কেজি) = মাছের সংখ্যা × একটা মাছের গড় ওজন (গ্রাম) ÷ ১০০০\n' +
+    'দিনে খাবার (কেজি) = মোট মাছ × খাবারের % ÷ ১০০\n' +
+    'সকাল ও বিকালে = দিনের খাবার ÷ ২ করে\n' +
+    '৩০ দিনে খরচ = দিনের খাবার × ৩০ × ১ কেজি খাবারের দাম\n\n' +
+    'হিসাব চাইলে এভাবে লেখো:\nমাছের খাবার হিসাব: মাছ ১০০০টা, ওজন ৫০০ গ্রাম, খাবার ৩%, দাম ৬০ টাকা\n' +
+    'English: fish feed: fish 1000, weight 500 gram, rate 3%, price 60 taka';
+  if (/(সূত্র|formula|নিয়ম|niyam|কিভাবে হিসাব|কীভাবে হিসাব)/.test(low) && !/\d/.test(s)) return formula;
+  const num = re => { const m = low.match(re); return m ? parseFloat(m[1]) : null; };
+  let fish = num(/(?:মাছ|fish|mach)\D{0,12}?(\d+(?:\.\d+)?)/);
+  let weight = num(/(?:ওজন|weight|ojon|গড়|average|avg)\D{0,12}?(\d+(?:\.\d+)?)/);
+  let rate = num(/(\d+(?:\.\d+)?)\s*(?:%|পার্সেন্ট|percent)/) ?? num(/(?:খাবার|feed|rate|হার)\D{0,12}?(\d+(?:\.\d+)?)/);
+  let price = num(/(?:দাম|price|dam|টাকা|taka)\D{0,12}?(\d+(?:\.\d+)?)/) ?? num(/(\d+(?:\.\d+)?)\s*(?:টাকা|taka)/);
+  if (fish == null || weight == null || rate == null || price == null) {
+    const nums = [...low.matchAll(/\d+(?:\.\d+)?/g)].map(m => parseFloat(m[0]));
+    if (nums.length >= 4) { [fish, weight, rate, price] = nums.slice(0, 4); }
+  }
+  if ([fish, weight, rate, price].some(v => v == null || !(v > 0))) {
+    return 'বন্ধু, হিসাবের জন্য ৪টা জিনিস লাগবে: মাছ কয়টা, একটা মাছের গড় ওজন (গ্রাম), ওজনের কত % খাবার, আর ১ কেজি খাবারের দাম।\n\n' + formula;
+  }
+  const total = fish * weight / 1000;
+  const daily = total * rate / 100;
+  const cost30 = daily * 30 * price;
+  return '🐟 পুকুরের মাছের খাবার হিসাব বন্ধু:\n' +
+    `মাছ: ${fish}টা, গড় ওজন: ${weight} গ্রাম, খাবার: ${rate}%, দাম: ${price} টাকা/কেজি\n` +
+    `পুকুরে মোট মাছ: ${total.toFixed(1)} কেজি\n` +
+    `দিনে খাবার: ${daily.toFixed(2)} কেজি\n` +
+    `সকাল ও বিকালে: ${(daily / 2).toFixed(2)} কেজি করে\n` +
+    `৩০ দিনে খরচ: ${cost30.toFixed(0)} টাকা`;
+}
+
 // ---------- direct conversation replies (question -> opposite reply, not instructions) ----------
 const GALI = ['মাদারচুদ! 😆','খানকির ছেলে! 😆','শালা! 😆','বাইনচুদ! 😆'];
 function pick(arr, seed){ let h=0; for(const c of String(seed)) h=(h*31+c.charCodeAt(0))>>>0; return arr[h%arr.length]; }
@@ -526,6 +567,8 @@ const server = http.createServer(async (req, res) => {
       if (/^(বন্ধ|exit|close)$/i.test(cmd)) {
         return sendJson(res, 200, { reply: 'আল্লাহ হাফেজ বন্ধু 👋 আবার কথা হবে।', source: 'command', action: 'close' });
       }
+      const fishFeed = fishFeedReply(msg);
+      if (fishFeed) return sendJson(res, 200, { reply: fishFeed, source: 'fish-feed-calculator' });
       // 0b) video request in chat -> open Video tab and make it there
       const vidReq = videoIntent(msg);
       if (vidReq) {
