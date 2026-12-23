@@ -4,8 +4,26 @@ const messagesEl = $('#messages');
 let history = [];
 try { history = JSON.parse(localStorage.getItem('krythor-history') || '[]'); } catch (e) { history = []; }
 let adminPass = sessionStorage.getItem('krythor-admin') || '';
-
-function saveHistory() { localStorage.setItem('krythor-history', JSON.stringify(history.slice(-60))); }
+// Chat ৩০ মিনিট পর Home থেকে মুছে যাবে, কিন্তু History-তে থাকবে — History থেকে চাপ দিয়ে continue করা যাবে
+const CHAT_CLEAR_MS = 30 * 60 * 1000;
+let currentChatId = localStorage.getItem('krythor-current-chat') || '';
+let lastChatActivity = Number(localStorage.getItem('krythor-last-activity') || 0);
+function touchChat() {
+  lastChatActivity = Date.now();
+  try { localStorage.setItem('krythor-last-activity', String(lastChatActivity)); } catch (e) {}
+}
+function setCurrentChat(id) {
+  currentChatId = id || '';
+  try { currentChatId ? localStorage.setItem('krythor-current-chat', currentChatId) : localStorage.removeItem('krythor-current-chat'); } catch (e) {}
+}
+function scrollChat() {
+  requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
+}
+function saveHistory() {
+  history = history.slice(-60);
+  localStorage.setItem('krythor-history', JSON.stringify(history));
+  if (history.length) touchChat();
+}
 function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function renderText(text) {
   // render ```code``` blocks safely
@@ -21,7 +39,7 @@ function addMsg(role, text, source) {
   const copyBtn = div.querySelector('.copy');
   if (copyBtn) copyBtn.onclick = () => { navigator.clipboard?.writeText(text); copyBtn.textContent = '✓'; setTimeout(() => copyBtn.textContent = '⧉', 1200); };
   messagesEl.appendChild(div);
-  div.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  scrollChat();
   return div;
 }
 // Krythor character logo: শুধু মেয়েটার ছবি, কোনো lighting ring নেই
@@ -52,7 +70,7 @@ function chatProgress(botDiv,label){
   const wrap=document.createElement('div'); wrap.className='chat-progress';
   wrap.innerHTML='<span class="cp-label"></span><div class="work-bar"><i style="width:8%"></i></div>';
   wrap.querySelector('.cp-label').textContent=label;
-  botDiv.appendChild(wrap); wrap.scrollIntoView({behavior:'smooth',block:'end'});
+  botDiv.appendChild(wrap); scrollChat();
   return {
     set(text,pct){ wrap.querySelector('.cp-label').textContent=text;
       if(typeof pct==='number')wrap.querySelector('i').style.width=Math.min(100,Math.max(2,pct))+'%'; },
@@ -117,8 +135,9 @@ async function sendChat() {
     typing.remove(); setAvatar('', '');
     if(!data.imageUrl&&!data.videoRequest)hideWork(400);
     const reply = data.reply || 'দুঃখিত, উত্তর পাইনি।';
-    if (data.action === 'clear') { // নতুন command: clear chat, then show reply
-      history = []; saveHistory(); messagesEl.innerHTML = '';
+    if (data.action === 'clear') { // নতুন command: আগের chat History-তে রেখে clear
+      archiveCurrentChat();
+      history = []; setCurrentChat(''); localStorage.setItem('krythor-history','[]'); messagesEl.innerHTML = '';
       addMsg('bot', reply, data.source); speak(reply); return;
     }
     if (/^(সেভ|save)$/i.test(text)) { // keep a copy on this phone too
@@ -140,7 +159,7 @@ async function sendChat() {
         const dl = document.createElement('a');
         dl.href = data.imageUrl; dl.download = 'krythor-image.png'; dl.target = '_blank';
         dl.textContent = '⬇ Download / open image'; dl.className = 'media-download';
-        botDiv.appendChild(dl); botDiv.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        botDiv.appendChild(dl); scrollChat();
       };
       img.src = data.imageUrl;
       botDiv.appendChild(img);
@@ -159,12 +178,34 @@ document.querySelectorAll('#topicChips button').forEach(btn => {
 $('#sendBtn').onclick = sendChat;
 $('#chatInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } });
 $('#newChatBtn').onclick = () => {
-  history = []; saveHistory(); messagesEl.innerHTML = '';
-  
+  archiveCurrentChat();
+  history = []; setCurrentChat(''); localStorage.setItem('krythor-history','[]'); messagesEl.innerHTML = '';
 };
 
-// restore history
-if (history.length) history.forEach(h => addMsg(h.role === 'user' ? 'user' : 'bot', h.content));
+// restore history — ৩০ মিনিটের বেশি পুরানো হলে Home খালি থাকবে, chat History-তে যাবে
+// (archiveCurrentChat নিচে define করা, তাই এই check-টা setTimeout-এ পরে চলে)
+setTimeout(() => {
+  if (history.length && lastChatActivity && Date.now() - lastChatActivity >= CHAT_CLEAR_MS) {
+    archiveCurrentChat();
+    history = []; setCurrentChat(''); localStorage.setItem('krythor-history','[]'); messagesEl.innerHTML = '';
+  } else if (history.length && !messagesEl.children.length) {
+    history.forEach(h => addMsg(h.role === 'user' ? 'user' : 'bot', h.content));
+    scrollChat();
+  }
+}, 0);
+// খোলা থাকা অবস্থায়ও প্রতি ৩০ সেকেন্ডে check: ৩০ মিনিট idle হলে Home clear, History-তে save
+setInterval(() => {
+  if (history.length && lastChatActivity && Date.now() - lastChatActivity >= CHAT_CLEAR_MS) {
+    archiveCurrentChat();
+    history = []; setCurrentChat(''); localStorage.setItem('krythor-history','[]'); messagesEl.innerHTML = '';
+  }
+}, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && history.length && lastChatActivity && Date.now() - lastChatActivity >= CHAT_CLEAR_MS) {
+    archiveCurrentChat();
+    history = []; setCurrentChat(''); localStorage.setItem('krythor-history','[]'); messagesEl.innerHTML = '';
+  }
+});
 
 // tabs
 document.querySelectorAll('.tab').forEach(btn => {
@@ -486,7 +527,7 @@ function makeVideoFromChat(req, botDiv) {
     } else {
       host.appendChild(document.createTextNode(' এই browser-এ video download হবে না বন্ধু, Chrome-এ খুলো।'));
     }
-    host.scrollIntoView({behavior:'smooth',block:'end'});
+    scrollChat();
   };
   const startVideo=(withImg,img)=>{
     if(withImg&&img)videoImgs=[img]; else if(!withImg)videoImgs=[];
@@ -862,7 +903,7 @@ function renderSettings(){
   fBtn(v,$('#speakToggle').checked?'Turn voice off':'Turn voice on',()=>{$('#voiceNavBtn').click();renderSettings();},true);
   const h=fCard(`<h3>💬 Chat history</h3><p>${history.length} message(s) saved on this phone.</p>`);
   fBtn(h,'Start a new chat',()=>{openTab('chat');$('#newChatBtn').click();});
-  fBtn(h,'Clear history',()=>{history=[];saveHistory();messagesEl.innerHTML='';addMsg('bot','History মুছে দিছি বন্ধু। নতুন করে শুরু করি 🔥');renderSettings();});
+  fBtn(h,'Clear history',()=>{history=[];setCurrentChat('');localStorage.setItem('krythor-history','[]');messagesEl.innerHTML='';addMsg('bot','History মুছে দিছি বন্ধু। নতুন করে শুরু করি 🔥');renderSettings();});
   const b=fCard('<h3>⬇ My data backup</h3><p>Goals, Ideas, Library, Spaces and Drafts — download them all in one file.</p>');
   fBtn(b,'Download backup',()=>{
     const blob=new Blob([JSON.stringify(F,null,2)],{type:'application/json'});
@@ -883,30 +924,59 @@ Object.assign(sideActions,{
   savechat:()=>{saveSideChat();}
 });
 $('#sideSettings').onclick=()=>{closeSidebar();openFeature('settings');};
-// Side chats: বর্তমান chat save করে পরে আবার খোলা যায়
+// History: chat গুলা এখানে থাকে, চাপ দিলে Home-এ ফিরে continue করা যায়
+function chatTitle(hist){
+  const first=(hist||[]).find(h=>h.role==='user');
+  return ((first?first.content:'নতুন chat')||'নতুন chat').slice(0,40);
+}
+function archiveCurrentChat(){
+  if(!history.length)return null;
+  const now=Date.now();
+  let entry=currentChatId?F.sideChats.find(x=>x.id===currentChatId):null;
+  if(entry){entry.title=chatTitle(history);entry.history=history.slice(-60);entry.updatedAt=now;}
+  else{
+    entry={id:currentChatId||uid(),title:chatTitle(history),history:history.slice(-60),updatedAt:now};
+    F.sideChats.unshift(entry);
+  }
+  F.sideChats.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  F.sideChats=F.sideChats.slice(0,50);
+  saveF();renderSideChats();
+  return entry;
+}
+function historyTime(ts){
+  if(!ts)return '';
+  const d=new Date(ts),today=new Date();
+  const sameDay=d.toDateString()===today.toDateString();
+  return sameDay?d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
+                 :d.toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+}
 function renderSideChats(){
   const box=$('#sideChats');box.innerHTML='';
-  if(!F.sideChats.length){box.innerHTML='<p class="side-empty">They\'ll appear here if you start one.</p>';return;}
+  if(!F.sideChats.length){box.innerHTML='<p class="side-empty">No history yet. Chats will appear here.</p>';return;}
   F.sideChats.forEach(sc=>{
-    const b=document.createElement('button');b.className='side-chat-item';
-    const label=document.createElement('span');label.textContent='💬 '+sc.title;
-    const del=document.createElement('span');del.className='fdel';del.textContent='🗑';
-    del.onclick=e=>{e.stopPropagation();F.sideChats=F.sideChats.filter(x=>x.id!==sc.id);saveF();renderSideChats();};
-    b.append(label,del);
+    const b=document.createElement('button');b.className='side-chat-item'+(sc.id===currentChatId?' active':'');
+    const label=document.createElement('span');label.className='side-chat-label';
+    label.textContent='💬 '+sc.title;
+    const time=document.createElement('small');time.className='side-chat-time';time.textContent=historyTime(sc.updatedAt);
+    const del=document.createElement('span');del.className='fdel';del.textContent='🗑';del.title='Delete';
+    del.onclick=e=>{e.stopPropagation();F.sideChats=F.sideChats.filter(x=>x.id!==sc.id);if(sc.id===currentChatId)setCurrentChat('');saveF();renderSideChats();};
+    b.append(label,time,del);
     b.onclick=()=>{
+      if(history.length&&sc.id!==currentChatId)archiveCurrentChat();
       closeSidebar();openTab('chat');
-      history=sc.history.slice();saveHistory();messagesEl.innerHTML='';
+      history=(sc.history||[]).slice();setCurrentChat(sc.id);
+      localStorage.setItem('krythor-history',JSON.stringify(history));touchChat();
+      messagesEl.innerHTML='';
       history.forEach(h=>addMsg(h.role==='user'?'user':'bot',h.content));
-      
+      scrollChat();renderSideChats();
+      $('#chatInput').focus();
     };
     box.appendChild(b);
   });
 }
 function saveSideChat(){
-  const first=history.find(h=>h.role==='user');
-  const title=(first?first.content:'নতুন chat').slice(0,34);
-  F.sideChats.unshift({id:uid(),title,history:history.slice(-60)});
-  F.sideChats=F.sideChats.slice(0,20);saveF();renderSideChats();
+  const entry=archiveCurrentChat();
+  if(entry)setCurrentChat(entry.id);
   openSidebar();
 }
 renderSideChats();

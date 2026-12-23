@@ -161,3 +161,19 @@ select.fsel{width:100%;background:#1c1c1e;border:1px solid #2c2c2e;color:#fff;bo
 .chat-progress .work-bar{margin-top:6px}
 .voice-play{display:inline-block;margin-top:10px;margin-right:8px;background:#2c2c2e;color:#fff;border:0;border-radius:999px;padding:7px 13px;cursor:pointer;font-size:13px}
 .media-download{display:inline-block;margin-top:10px;color:#22d3ee}
+
+
+/* Home chat layout fix: messages scroll inside, never under the message box */
+html,body{height:100dvh;overflow:hidden}
+body{display:flex;flex-direction:column;padding-bottom:0}
+header{flex:none}
+main{flex:1;min-height:0;width:100%;padding-bottom:0;display:flex;flex-direction:column}
+.panel{flex:1;min-height:0;overflow-y:auto;padding-bottom:24px}
+.panel.active{display:block}
+#tab-chat.active{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+.messages{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:10px 2px 16px;scroll-padding-bottom:16px}
+.composer{position:static;flex:none;margin:6px 0 10px}
+.bottom-nav{position:static;flex:none}
+.side-chat-item.active{background:#232325}
+.side-chat-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-chat-time{color:#6e6e73;font-size:12px;flex:none}
