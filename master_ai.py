@@ -68,6 +68,44 @@ def fish_feed_calculator():
     print(f"৩০ দিনে খরচ: {daily * 30 * price:.0f} টাকা")
 
 
+
+FILE = "khata.txt"
+
+def khata_total():
+    income = cost = 0
+    try:
+        with open(FILE, encoding="utf-8") as f:
+            for line in f:
+                kind, amount, note = line.rstrip("\n").split("|", 2)
+                if kind == "1":
+                    income += float(amount)
+                else:
+                    cost += float(amount)
+    except FileNotFoundError:
+        pass
+    print(f"\nআয়: {income:.0f}  খরচ: {cost:.0f}  লাভ: {income - cost:.0f} টাকা")
+
+
+def khata():
+    while True:
+        c = input("\n১=আয়  ২=খরচ  ৩=হিসাব  ০=বন্ধ: ").strip()
+        c = c.translate(str.maketrans("০১২৩", "0123"))
+        if c == "0":
+            break
+        if c == "3":
+            khata_total()
+        elif c in ("1", "2"):
+            try:
+                amount = float(input("কত টাকা? ").translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")))
+            except ValueError:
+                print("শুধু সংখ্যা লেখো।")
+                continue
+            note = input("কীসের জন্য? ")
+            with open(FILE, "a", encoding="utf-8") as f:
+                f.write(f"{c}|{amount}|{note}\n")
+            print("লেখা হইল।")
+
+
 def ask(history):
     data = json.dumps({"model": MODEL, "messages": history, "stream": False})
     req = urllib.request.Request(
@@ -85,12 +123,16 @@ def main():
     print("শেখাতে: শেখো: ...  | উত্তর রাখতে: সেভ")
     print("আলাপ মুছতে: নতুন  | বন্ধ করতে: বন্ধ")
     print("মাছের খাবার হিসাব করতে লেখো: মাছের হিসাব")
+    print("আয়-খরচের খাতা খুলতে লেখো: খাতা")
     while True:
         text = input("\nতুমি: ").strip()
         if not text:
             continue
         if text in ("বন্ধ", "exit"):
             break
+        if text in ("খাতা", "khata", "হিসাব"):
+            khata()
+            continue
         if text in ("মাছের হিসাব", "মাছের খাবার হিসাব", "fish feed"):
             try:
                 fish_feed_calculator()

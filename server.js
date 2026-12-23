@@ -39,9 +39,9 @@ function loadKnowledge() {
   try {
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
     const data = JSON.parse(raw);
-    if (Array.isArray(data.items)) { data.lessons = Array.isArray(data.lessons) ? data.lessons : []; data.saved = Array.isArray(data.saved) ? data.saved : []; data.region = typeof data.region === 'string' && data.region.trim() ? data.region.trim() : 'নরসিংদী (রায়পুরা)'; return data; }
+    if (Array.isArray(data.items)) { data.lessons = Array.isArray(data.lessons) ? data.lessons : []; data.saved = Array.isArray(data.saved) ? data.saved : []; data.khata = Array.isArray(data.khata) ? data.khata : []; data.region = typeof data.region === 'string' && data.region.trim() ? data.region.trim() : 'নরসিংদী (রায়পুরা)'; return data; }
   } catch (e) { /* first run */ }
-  return { region: 'নরসিংদী (রায়পুরা)', lessons: [], saved: [], items: [
+  return { region: 'নরসিংদী (রায়পুরা)', lessons: [], saved: [], khata: [], items: [
     { id: 'seed-1', type: 'qa', question: 'তোমার নাম কি / what is your name', answer: 'আমার নাম Krythor 🔥 আমি Hridoy-এর নিজের AI। / My name is Krythor, Hridoy\'s own AI.', createdAt: new Date().toISOString() },
     { id: 'seed-2', type: 'qa', question: 'তোমাকে কে বানিয়েছে / who made you', answer: 'আমাকে Hridoy বানিয়েছে, আর সে-ই আমাকে শেখায়। / Hridoy made me, and he trains me.', createdAt: new Date().toISOString() }
   ]};
@@ -49,6 +49,7 @@ function loadKnowledge() {
 let knowledge = loadKnowledge();
 if (!Array.isArray(knowledge.lessons)) knowledge.lessons = [];
 if (!Array.isArray(knowledge.saved)) knowledge.saved = [];
+if (!Array.isArray(knowledge.khata)) knowledge.khata = [];
 if (!knowledge.region || !String(knowledge.region).trim()) knowledge.region = 'নরসিংদী (রায়পুরা)';
 // Lessons Hridoy teaches in chat with "শেখো: ..." — included in every AI
 // system prompt (like master_ai.py load_lessons) and in taught knowledge.
@@ -163,6 +164,71 @@ function fishFeedReply(message) {
     `দিনে খাবার: ${daily.toFixed(2)} কেজি\n` +
     `সকাল ও বিকালে: ${(daily / 2).toFixed(2)} কেজি করে\n` +
     `৩০ দিনে খরচ: ${cost30.toFixed(0)} টাকা`;
+}
+
+
+// ---------- khata income/cost ledger (Hridoy's code) ----------
+// Chat: আয় 5000 বেতন / খরচ 200 খাবার / হিসাব / খাতা
+// kind "1" = income (আয়), kind "2" = cost (খরচ), like khata.txt lines.
+function khataTotals() {
+  let income = 0, cost = 0;
+  for (const e of knowledge.khata) {
+    const amount = Number(e.amount) || 0;
+    if (String(e.kind) === '1') income += amount; else cost += amount;
+  }
+  return { income, cost, profit: income - cost };
+}
+function khataSummaryReply() {
+  const t = khataTotals();
+  const fmt = n => (Math.round(n * 100) / 100).toLocaleString('en-US');
+  let reply = '📒 খাতার হিসাব বন্ধু:\n' +
+    `আয়: ${fmt(t.income)} টাকা\nখরচ: ${fmt(t.cost)} টাকা\nলাভ: ${fmt(t.profit)} টাকা`;
+  if (!knowledge.khata.length) {
+    return reply + '\n\nখাতা এখনো খালি। লিখো:\nআয় 5000 বেতন\nখরচ 200 খাবার';
+  }
+  const list = knowledge.khata.slice(-20).map((e, i) => {
+    const date = e.createdAt ? new Date(e.createdAt).toLocaleDateString('en-GB') : '';
+    return `${i + 1}. ${String(e.kind) === '1' ? 'আয়' : 'খরচ'} ${fmt(Number(e.amount) || 0)} টাকা${e.note ? ' — ' + e.note : ''}${date ? ' (' + date + ')' : ''}`;
+  }).join('\n');
+  return reply + `\n\nশেষ ${Math.min(20, knowledge.khata.length)}টা লেখা (মোট ${knowledge.khata.length}টা):\n` + list +
+    '\n\nআরো লিখতে: আয় 5000 বেতন / খরচ 200 খাবার';
+}
+function khataReply(message) {
+  const raw = String(message || '').trim();
+  const bnDigits = '০১২৩৪৫৬৭৮৯';
+  const s = raw.replace(/[০-৯]/g, d => bnDigits.indexOf(d));
+  // summary / list (exact-ish, so fish-feed হিসাব is not captured)
+  if (/^(হিসাব|খাতা|খাতার হিসাব|আমার হিসাব|আয় খরচ|আয় খরচ|khata|hisab|ledger|balance|খাতা দেখাও|হিসাব দেখাও|খাতা list|খাতার list)$/i.test(s)) {
+    return { reply: khataSummaryReply(), source: 'khata' };
+  }
+  // delete last entry
+  if (/^(খাতার শেষটা মুছো|শেষ লেখাটা মুছো|খাতা থেকে শেষটা মুছো)$/i.test(s)) {
+    const removed = knowledge.khata.pop();
+    if (!removed) return { reply: 'খাতা খালি বন্ধু, মোছার কিছু নাই।', source: 'khata' };
+    saveKnowledge();
+    return { reply: `মুছে দিলাম বন্ধু: ${String(removed.kind) === '1' ? 'আয়' : 'খরচ'} ${removed.amount} টাকা${removed.note ? ' — ' + removed.note : ''}\n\n` + khataSummaryReply(), source: 'khata' };
+  }
+  const m = s.match(/^(আয়|আয়|income|খরচ|expense|cost)(?=\s|:|：|$)\s*[:：]?\s*([\s\S]*)$/i);
+  if (!m) return null;
+  const kind = /^(আয়|আয়|income)$/i.test(m[1]) ? '1' : '2';
+  const rest = m[2].trim().replace(/,/g, '');
+  const amountMatch = rest.match(/(\d+(?:\.\d+)?)/);
+  if (!amountMatch) {
+    return { reply: kind === '1' ? 'কত টাকা আয় বন্ধু? এভাবে লেখো: আয় 5000 বেতন' : 'কত টাকা খরচ বন্ধু? এভাবে লেখো: খরচ 200 খাবার', source: 'khata' };
+  }
+  const amount = parseFloat(amountMatch[1]);
+  if (!(amount > 0)) return { reply: 'শুধু ঠিক সংখ্যা লেখো বন্ধু। যেমন: আয় 5000 বেতন', source: 'khata' };
+  let note = rest.replace(amountMatch[0], ' ').replace(/\b(টাকা|taka|tk)\b/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const entry = { id: crypto.randomUUID(), kind, amount, note, createdAt: new Date().toISOString() };
+  knowledge.khata.push(entry);
+  if (knowledge.khata.length > 2000) knowledge.khata = knowledge.khata.slice(-2000);
+  saveKnowledge();
+  const t = khataTotals();
+  const fmt = n => (Math.round(n * 100) / 100).toLocaleString('en-US');
+  return {
+    reply: `লেখা হইল বন্ধু 📒\n${kind === '1' ? 'আয়' : 'খরচ'}: ${fmt(amount)} টাকা${note ? ' — ' + note : ''}\n\nএখন মোট আয়: ${fmt(t.income)} টাকা, খরচ: ${fmt(t.cost)} টাকা, লাভ: ${fmt(t.profit)} টাকা\nসব দেখতে লেখো: হিসাব`,
+    source: 'khata', khataEntries: knowledge.khata.length, khata: t
+  };
 }
 
 // ---------- direct conversation replies (question -> opposite reply, not instructions) ----------
@@ -507,7 +573,7 @@ const server = http.createServer(async (req, res) => {
         ok: true, name: 'Krythor',
         ai: OPENAI_KEY ? 'openai' : GEMINI_KEY ? 'gemini' : GROQ_KEY ? 'groq' : OLLAMA_URL ? 'ollama' : 'free',
         adminConfigured: Boolean(ADMIN_PASS),
-        trainedItems: knowledge.items.length, lessons: knowledge.lessons.length, savedAnswers: knowledge.saved.length, region: knowledge.region
+        trainedItems: knowledge.items.length, lessons: knowledge.lessons.length, savedAnswers: knowledge.saved.length, khataEntries: knowledge.khata.length, khata: khataTotals(), region: knowledge.region
       });
     }
     if (p === '/api/topics') {
@@ -567,6 +633,8 @@ const server = http.createServer(async (req, res) => {
       if (/^(বন্ধ|exit|close)$/i.test(cmd)) {
         return sendJson(res, 200, { reply: 'আল্লাহ হাফেজ বন্ধু 👋 আবার কথা হবে।', source: 'command', action: 'close' });
       }
+      const khata = khataReply(msg);
+      if (khata) return sendJson(res, 200, khata);
       const fishFeed = fishFeedReply(msg);
       if (fishFeed) return sendJson(res, 200, { reply: fishFeed, source: 'fish-feed-calculator' });
       // 0b) video request in chat -> open Video tab and make it there
@@ -668,7 +736,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, removed: before - knowledge.items.length });
       }
       if (p === '/api/export' && req.method === 'GET') {
-        return sendJson(res, 200, { app: 'Krythor', exportedAt: new Date().toISOString(), items: knowledge.items, lessons: knowledge.lessons, saved: knowledge.saved, region: knowledge.region });
+        return sendJson(res, 200, { app: 'Krythor', exportedAt: new Date().toISOString(), items: knowledge.items, lessons: knowledge.lessons, saved: knowledge.saved, khata: knowledge.khata, region: knowledge.region });
       }
       if (p === '/api/import' && req.method === 'POST') {
         const body = await readBody(req);
@@ -696,9 +764,22 @@ const server = http.createServer(async (req, res) => {
             if (text) knowledge.saved.push({ id: crypto.randomUUID(), text: String(text).slice(0, 4000), createdAt: new Date().toISOString() });
           }
         }
+        let khataAdded = 0;
+        if (Array.isArray(body.khata)) {
+          const khataIds = new Set(knowledge.khata.map(e => e.id));
+          for (const e of body.khata) {
+            if (!e || typeof e !== 'object') continue;
+            const amount = Number(e.amount);
+            if (!(amount > 0)) continue;
+            const id = e.id && !khataIds.has(e.id) ? e.id : crypto.randomUUID();
+            knowledge.khata.push({ id, kind: String(e.kind) === '1' ? '1' : '2', amount, note: String(e.note || '').slice(0, 120), createdAt: e.createdAt || new Date().toISOString() });
+            khataIds.add(id); khataAdded++;
+          }
+          if (knowledge.khata.length > 2000) knowledge.khata = knowledge.khata.slice(-2000);
+        }
         if (typeof body.region === 'string' && body.region.trim()) knowledge.region = body.region.trim().slice(0, 80);
         saveKnowledge();
-        return sendJson(res, 200, { ok: true, added, lessonsAdded, region: knowledge.region, trainedItems: knowledge.items.length, lessons: knowledge.lessons.length });
+        return sendJson(res, 200, { ok: true, added, lessonsAdded, khataAdded, khataEntries: knowledge.khata.length, region: knowledge.region, trainedItems: knowledge.items.length, lessons: knowledge.lessons.length });
       }
       return sendJson(res, 404, { error: 'not found' });
     }
