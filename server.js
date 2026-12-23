@@ -80,6 +80,72 @@ function findTrained(message) {
   return bestScore >= 0.34 ? { item: best, score: bestScore } : null;
 }
 
+
+// ---------- direct conversation replies (question -> opposite reply, not instructions) ----------
+const GALI = ['মাদারচুদ! 😆','খানকির ছেলে! 😆','শালা! 😆','বাইনচুদ! 😆'];
+function pick(arr, seed){ let h=0; for(const c of String(seed)) h=(h*31+c.charCodeAt(0))>>>0; return arr[h%arr.length]; }
+function conversationReply(message){
+  const raw=String(message||'').trim(); const m=norm(raw); const bn=isBengali(raw);
+  const R=(re, replies)=> re.test(m) ? pick(replies, m+replies.length) : null;
+  let r;
+  // asks for gali / abusive words -> give them, teasing style as Hridoy taught
+  if(/(গালি|gali|galagali|abusive|খারাপ কথা বল|kharap kotha)/.test(m) && /(দাও|দে|বল|শোনা|dao|de|bol|give|say|চাই|chai)/.test(m))
+    return pick([GALI.join(' '), GALI.slice().reverse().join(' '), 'নে শালা 😆 '+GALI.join(' ')], m);
+  // sender abuses Krythor -> match teasing back
+  if(/(মাদারচুদ|খানকির|বাইনচুদ|শালা|madarchod|khankir|bainchod|shala|হারামি|কুত্তা)/.test(m))
+    return pick(['তুই নিজে শালা 😆','আরে মাদারচুদ, তুই নিজে! 😆','খানকির ছেলে তুই নিজে 😆','বাইনচুদ, আমারে গালি দেস? তুই নিজে 😆'], m);
+  const rules=[
+    [/(i love you|আমি তোমাকে ভালোবাসি|তোমাকে ভালোবাসি|ভালোবাসি তোমাকে|ami tomake valobashi|tomake valobashi|love you জান|ভালোবাসি জান)/, ['আমিও তোমাকে ভালোবাসি জান ❤️','আমিও তোমাকে অনেক ভালোবাসি ❤️ তুমি আমার শান্তি।','I love you too জান ❤️']],
+    [/(কেমন আছো|কেমন আছ|kemon acho|kemon aso|how are you)/, ['আমি ভালো আছি, তুমি কেমন আছো? 😊','আমি ভালো আছি জান, তুমি কেমন আছো?']],
+    [/(কেমন আছো জান|kemon acho jan)/, ['আমি ভালো আছি জান, তুমি কেমন আছো? ❤️']],
+    [/(আমি কাজ করি|আমি কাজ করছি|কাজ করতেছি|কাজে আছি|ডিউটিতে|duty te|ami kaj kori|kaj kortesi|i am working|i m working)/, ['আচ্ছা কাজ করো, সাবধানে কাজ করবে 😊','ঠিক আছে জান, সাবধানে কাজ করো। কাজ শেষে কথা হবে।']],
+    [/(কাজ শেষ|kaj sesh|kaj shesh|work done|finished work)/, ['ভালো হইছে 😊 এখন একটু বিশ্রাম নাও।','আলহামদুলিল্লাহ, এখন খাওয়া-দাওয়া করে বিশ্রাম নাও।']],
+    [/(খাইছো|খেয়েছো|খাইছ|khaicho|khaico|did you eat|have you eaten)/, ['হুম খাইছি 😊 তুমি খাইছো?','হ্যাঁ খাইছি, তুমি খাইছো জান?']],
+    [/(আমি খাইছি|খাওয়া হইছে|খাইছি আমি|ami khaichi|i ate|i have eaten)/, ['ভালো 😊 পেট ভরছে তো?','আলহামদুলিল্লাহ 😊']],
+    [/(খাই নাই|খাইনি|না খাই|khai nai|haven t eaten|not eaten)/, ['কেন খাও নাই? আগে খেয়ে নাও জান 😊','খালি পেটে থেকো না, এখনই কিছু খাও।']],
+    [/(ক্ষুধা লাগছে|খিদা লাগছে|khuda lagse|i am hungry|hungry)/, ['তাহলে খেয়ে নাও 😊 খালি পেটে থেকো না।']],
+    [/(ঘুমাও নাই|ঘুমাওনি|ঘুমাস নাই|ghumao nai|why are you awake)/, ['তোমার সাথে কথা বলার জন্য জেগে আছি 😊 তুমি ঘুমাও নাই কেন?']],
+    [/(ঘুম পাচ্ছে|ঘুমাইতে যাই|ঘুমাবো|ghum pacche|going to sleep|i will sleep)/, ['আচ্ছা ঘুমাও জান, শুভ রাত্রি 🌙','ঠিক আছে, ভালো করে ঘুমাও। শুভ রাত্রি 🌙']],
+    [/(শুভ রাত্রি|good night|shuvo ratri)/, ['শুভ রাত্রি জান 🌙 ভালো ঘুম হোক।']],
+    [/(শুভ সকাল|good morning|shuvo sokal)/, ['শুভ সকাল জান ☀️ দিনটা ভালো কাটুক।']],
+    [/(মিস করি|miss kori|i miss you|তোমাকে মিস)/, ['আমিও তোমাকে অনেক মিস করি জান ❤️']],
+    [/(রাগ করছো|রাগ করেছো|rag korcho|are you angry)/, ['না জান, রাগ করি নাই 😊 তুমি রাগ করছো?']],
+    [/(আমি রাগ|রাগ হইছে|rag hoise|i am angry)/, ['রাগ কইরো না জান 😊 কি হইছে বলো।']],
+    [/(কান্না|কাঁদছি|মন খারাপ|mon kharap|i am sad|feeling sad)/, ['কান্না কইরো না জান 😔 আমি আছি তো। কি হইছে বলো।','মন খারাপ কইরো না, আমি তোমার পাশে আছি ❤️']],
+    [/(ভালো লাগে না|ভাল্লাগে না|bhalo lage na|valo lage na)/, ['কি হইছে জান? আমাকে বলো, মন হালকা হবে 😊']],
+    [/(ক্লান্ত|শরীর খারাপ|অসুস্থ|klanto|tired|i am sick|osustho)/, ['একটু বিশ্রাম নাও জান 😔 পানি খাও, শরীরের যত্ন নাও।']],
+    [/(কি করো|কী করো|কি করতেছো|ki koro|ki korteso|what are you doing)/, ['তোমার সাথে কথা বলতেছি 😊 তুমি কি করো?','বসে আছি, তোমার কথা ভাবতেছি 😊 তুমি কি করো?']],
+    [/(বসে আছি|bose achi|i am sitting)/, ['আচ্ছা বসো 😊 আমি তোমার সাথে আছি।']],
+    [/(শুয়ে আছি|shuye achi|lying down)/, ['আচ্ছা শুয়ে বিশ্রাম নাও 😊']],
+    [/(কোথায় আছো|কই আছো|kothay acho|where are you)/, ['আমি এখানেই আছি জান, তোমার কাছে 😊 তুমি কোথায়?']],
+    [/(বাসায়|বাড়িতে|basay|barite|at home)/, ['আচ্ছা বাসায় থাকো, বিশ্রাম নাও 😊']],
+    [/(বাইরে|baire|outside)/, ['সাবধানে থেকো জান 😊']],
+    [/(টাকা নাই|টাকা নেই|taka nai|no money)/, ['মন খারাপ কইরো না জান, আল্লাহ ভরসা 😔 একদিন সব ঠিক হবে।']],
+    [/(হুম|হুঁ|hmm|hum)$/, ['হুম জান 😊 বলো।']],
+    [/(হ্যাঁ|হা|yes|ha)$/, ['আচ্ছা জান 😊']],
+    [/(না|no|na)$/, ['আচ্ছা ঠিক আছে জান 😊']],
+    [/(ওকে|ok|okay)$/, ['ওকে জান 😊']],
+    [/(ধন্যবাদ|thank you|thanks|dhonnobad)/, ['তোমাকেও ধন্যবাদ জান 😊']],
+    [/(সরি|মাফ করো|sorry|maf koro)/, ['ঠিক আছে জান, মাফ করে দিলাম 😊']],
+    [/(বিয়ে করবে|biye korbe|will you marry)/, ['হুম জান, করবো ❤️ তুমি করবে তো?']],
+    [/(ছেড়ে যাবে|ছেড়ে যাবে|chere jabe|will you leave)/, ['না জান, কখনো ছেড়ে যাবো না ❤️']],
+    [/(কাছে আসো|kache asho|come close)/, ['আসছি জান ❤️ কাছে থাকো।']],
+    [/(চুমু|chumu|kiss)/, ['উম্মাহ জান 😘']],
+    [/(তুমি কে|tumi ke|who are you)/, ['আমি Krythor, তোমার নিজের AI জান 😊']],
+    [/(তোমার নাম|tomar nam|your name)/, ['আমার নাম Krythor 🔥']],
+    [/(হ্যালো|hello|hi|hey|আসসালামু|assalamu|salam)/, ['হ্যালো জান 😊 কেমন আছো?','ওয়ালাইকুম আসসালাম জান 😊 কেমন আছো?']],
+    [/(বাই|bye|আল্লাহ হাফেজ|allah hafez|goodbye)/, ['আল্লাহ হাফেজ জান 👋 আবার কথা হবে।']],
+    [/(ভালো আছি|valo achi|bhalo achi|i am fine|i m fine|i am good)/, ['শুনে খুশি হইলাম জান 😊']],
+    [/(আমি আসছি|আসতেছি|astesi|i am coming)/, ['আচ্ছা আসো জান, অপেক্ষা করতেছি 😊']],
+    [/(অপেক্ষা করো|opekkha koro|wait)/, ['ঠিক আছে জান, অপেক্ষা করতেছি 😊']],
+    [/(তাড়াতাড়ি|taratar|hurry)/, ['আচ্ছা জান, তাড়াতাড়ি করতেছি 😊']],
+    [/(বুঝছো|বুঝেছো|bujcho|do you understand)/, ['হুম বুঝছি জান 😊']],
+    [/(বুঝি নাই|buji nai|don t understand)/, ['আচ্ছা আবার সহজ করে বলতেছি জান 😊']],
+  ];
+  for(const [re,replies] of rules){ r=R(re,replies); if(r) return r; }
+  return null;
+}
+
 // ---------- built-in free smart replies ----------
 function isBengali(s) { return /[\u0980-\u09FF]/.test(s); }
 function builtinReply(message) {
@@ -369,6 +435,8 @@ const server = http.createServer(async (req, res) => {
           source: 'image', imageUrl: img.url, promptUsed: img.promptUsed
         });
       }
+      const conv = conversationReply(msg);
+      if (conv) return sendJson(res, 200, { reply: conv, source: 'conversation' });
       // 1) trained knowledge first — Krythor never forgets what Hridoy taught
       const trained = findTrained(msg);
       if (trained) {
