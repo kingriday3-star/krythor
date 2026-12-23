@@ -86,9 +86,27 @@ function addVoiceButton(botDiv,text){
 }
 function startTalking() { clearTimeout(talkTimer); setAvatar('talking', '🗣️ Krythor is speaking…'); }
 function stopTalking() { clearTimeout(talkTimer); setAvatar('', ''); }
+// Voice-এ পাঠানোর আগে emoji/markdown মুছে ফেলো — নাহলে phone emoji-র নাম পড়ে শোনায়
+// (যেমন ❤️ = "red heart")। Chat-এ লেখা আগের মতোই emoji সহ দেখাবে, শুধু voice পরিষ্কার।
+function cleanForSpeech(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}\u{200D}\u{20E3}\u00A9\u00AE\u2122]/gu, ' ')
+    .replace(/[#*_`~>|]/g, ' ')
+    .replace(/^\s*[-+]\s+/gm, ' ')
+    .replace(/\s+([।.!?,;:])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 600);
+}
 function speak(text, force) {
   if ((!force && !$('#speakToggle').checked)) return;
-  const clean = text.replace(/```[\s\S]*?```/g, '').replace(/[*_#`]/g, '').slice(0, 600);
+  const clean = cleanForSpeech(text);
+  if (!clean) return;
   if (!('speechSynthesis' in window)) {
     // voice না থাকলেও talking state লেখাটা কিছুক্ষণ থাকবে
     startTalking();
