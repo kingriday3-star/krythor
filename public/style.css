@@ -149,3 +149,15 @@ select.fsel{width:100%;background:#1c1c1e;border:1px solid #2c2c2e;color:#fff;bo
 .bottom-nav .nav-voice{position:relative;color:#fff}
 .bottom-nav .nav-voice.off{color:#8e8e93}
 .bottom-nav .nav-voice.off::after{content:"";position:absolute;left:50%;top:50%;width:34px;height:2.5px;background:#ff453a;border-radius:2px;transform:translate(-50%,-50%) rotate(-45deg)}
+
+/* Muse-style work progress near logo + home chat media results */
+.work-progress{margin-top:8px;width:min(300px,72vw);background:#1c1c1e;border:1px solid #2c2c2e;border-radius:999px;padding:8px 14px 10px;color:#f5f5f7;font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:center;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.work-spinner{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid #3a3a3c;border-top-color:#fff;animation:workspin .8s linear infinite}
+@keyframes workspin{to{transform:rotate(360deg)}}
+.work-bar{flex-basis:100%;height:5px;background:#2c2c2e;border-radius:99px;overflow:hidden}
+.work-bar i{display:block;height:100%;width:8%;background:linear-gradient(90deg,#f97316,#22d3ee);border-radius:99px;transition:width .25s ease}
+.chat-video{max-width:100%;width:320px;border-radius:14px;margin-top:10px;display:block;background:#000}
+.chat-progress{margin-top:10px;font-size:13px;color:#d8d8de}
+.chat-progress .work-bar{margin-top:6px}
+.voice-play{display:inline-block;margin-top:10px;margin-right:8px;background:#2c2c2e;color:#fff;border:0;border-radius:999px;padding:7px 13px;cursor:pointer;font-size:13px}
+.media-download{display:inline-block;margin-top:10px;color:#22d3ee}

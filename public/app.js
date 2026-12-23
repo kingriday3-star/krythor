@@ -17,6 +17,7 @@ function addMsg(role, text, source) {
   div.innerHTML = renderText(text) +
     (role === 'bot' ? `<button class="copy" title="Copy">⧉</button>` : '') +
     (source ? `<div class="src">${source === 'trained' || source === 'lesson' ? '🧠 From trained knowledge' : source === 'saved' ? '💾 Saved' : source === 'free' || source === 'command' || source === 'conversation' ? '⚡ Krythor free' : '🤖 ' + source}</div>` : '');
+  if(role==='bot'&&text&&!/is thinking/.test(text)) addVoiceButton(div,text);
   const copyBtn = div.querySelector('.copy');
   if (copyBtn) copyBtn.onclick = () => { navigator.clipboard?.writeText(text); copyBtn.textContent = '✓'; setTimeout(() => copyBtn.textContent = '⧉', 1200); };
   messagesEl.appendChild(div);
@@ -31,6 +32,39 @@ function setAvatar(mode, label) {
   avatarBtn.classList.remove('talking', 'listening', 'thinking');
   if (mode) avatarBtn.classList.add(mode);
   avatarState.textContent='';
+}
+// Muse-এর মতো: কাজ চললে logo-র কাছে progress দেখাবে
+let workTimer=null;
+function showWork(label,pct){
+  const box=$('#workProgress'); if(!box)return;
+  box.classList.remove('hidden');
+  $('#workLabel').textContent=label||'Working…';
+  const hasPct=typeof pct==='number'&&isFinite(pct);
+  $('#workPct').textContent=hasPct?Math.round(Math.min(100,Math.max(0,pct)))+'%':'';
+  $('#workBarFill').style.width=(hasPct?Math.min(100,Math.max(2,pct)):18)+'%';
+  clearTimeout(workTimer);
+}
+function hideWork(delay){
+  clearTimeout(workTimer);
+  workTimer=setTimeout(()=>{const b=$('#workProgress'); if(b)b.classList.add('hidden');},delay||0);
+}
+function chatProgress(botDiv,label){
+  const wrap=document.createElement('div'); wrap.className='chat-progress';
+  wrap.innerHTML='<span class="cp-label"></span><div class="work-bar"><i style="width:8%"></i></div>';
+  wrap.querySelector('.cp-label').textContent=label;
+  botDiv.appendChild(wrap); wrap.scrollIntoView({behavior:'smooth',block:'end'});
+  return {
+    set(text,pct){ wrap.querySelector('.cp-label').textContent=text;
+      if(typeof pct==='number')wrap.querySelector('i').style.width=Math.min(100,Math.max(2,pct))+'%'; },
+    done(){ wrap.remove(); }
+  };
+}
+function addVoiceButton(botDiv,text){
+  if(!botDiv||!text)return;
+  const b=document.createElement('button'); b.className='voice-play'; b.type='button';
+  b.textContent='🔊 Voice'; b.title='Play voice';
+  b.onclick=()=>speak(text,true);
+  botDiv.appendChild(b);
 }
 function startTalking() { clearTimeout(talkTimer); setAvatar('talking', '🗣️ Krythor is speaking…'); }
 function stopTalking() { clearTimeout(talkTimer); setAvatar('', ''); }
@@ -73,6 +107,7 @@ async function sendChat() {
   history.push({ role: 'user', content: text }); saveHistory();
   const typing = addMsg('bot', 'Krythor is thinking… ⚡');
   setAvatar('thinking', '💭 Krythor is thinking…');
+  showWork('Krythor is thinking…');
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -80,6 +115,7 @@ async function sendChat() {
     });
     const data = await res.json();
     typing.remove(); setAvatar('', '');
+    if(!data.imageUrl&&!data.videoRequest)hideWork(400);
     const reply = data.reply || 'দুঃখিত, উত্তর পাইনি।';
     if (data.action === 'clear') { // নতুন command: clear chat, then show reply
       history = []; saveHistory(); messagesEl.innerHTML = '';
@@ -93,23 +129,27 @@ async function sendChat() {
     }
     const botDiv = addMsg('bot', reply, data.source);
     if (data.imageUrl) {
+      showWork('Making image… 🎨');
+      const cp=chatProgress(botDiv,'Making image… 🎨');
+      let fake=8; const fakeTimer=setInterval(()=>{fake=Math.min(92,fake+4);showWork('Making image… 🎨',fake);cp.set('Making image… 🎨',fake);},700);
       const img = document.createElement('img');
       img.className = 'chat-image'; img.alt = data.promptUsed || 'Krythor image';
-      img.onerror = () => { img.replaceWith(document.createTextNode('ছবি বানানো গেল না বন্ধু 😔 Free service ব্যস্ত, আবার বলো।')); };
+      img.onerror = () => { clearInterval(fakeTimer); cp.done(); hideWork(); img.replaceWith(document.createTextNode('ছবি বানানো গেল না বন্ধু 😔 Free service ব্যস্ত, আবার বলো।')); };
       img.onload = () => {
+        clearInterval(fakeTimer); showWork('Image ready ✅',100); cp.done(); hideWork(1200);
         const dl = document.createElement('a');
         dl.href = data.imageUrl; dl.download = 'krythor-image.png'; dl.target = '_blank';
-        dl.textContent = '⬇ Download / open image'; dl.className = 'image-download';
+        dl.textContent = '⬇ Download / open image'; dl.className = 'media-download';
         botDiv.appendChild(dl); botDiv.scrollIntoView({ behavior: 'smooth', block: 'end' });
       };
       img.src = data.imageUrl;
       botDiv.appendChild(img);
     }
-    if (data.videoRequest) makeVideoFromChat(data.videoRequest);
+    if (data.videoRequest) makeVideoFromChat(data.videoRequest, botDiv);
     history.push({ role: 'assistant', content: reply }); saveHistory();
     speak(reply);
   } catch (e) {
-    typing.remove(); setAvatar('', '');
+    typing.remove(); setAvatar('', ''); hideWork();
     addMsg('bot', 'Network সমস্যা বন্ধু, আবার চেষ্টা করো।');
   }
 }
@@ -368,7 +408,8 @@ function startMusic(kind, durationMs) {
   } catch (e) { return null; }
 }
 let videoBusy = false;
-function makeVideo() {
+function makeVideo(opts) {
+  opts=opts||{};
   if (videoBusy) return;
   videoBusy = true;
   const box = $('#videoResult');
@@ -390,44 +431,78 @@ function makeVideo() {
         lastVideoUrl = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
         $('#videoDownload').classList.remove('hidden');
         box.textContent = 'Video ready ✅ Press ⬇ Download. You can send it on Facebook/WhatsApp.';
+        showWork('Video ready ✅',100); hideWork(1500);
         videoBusy = false;
+        if(opts.onDone)opts.onDone(lastVideoUrl);
       };
       recorder.start(200);
     } catch (e) { recorder = null; if (music) music.stop(); }
   }
   box.textContent = recorder ? 'Making video… 🎬 Please wait until it finishes' : 'Preview playing (download is not available in this browser, open in Chrome).';
+  showWork('Making video… 🎬',0);
   (function frame(now) {
     const t = now - start;
+    const pct=Math.min(100,t/DURATION*100);
     drawFrame(t, Math.min(1, t / DURATION));
+    showWork('Making video… 🎬',pct);
+    if(opts.onProgress)opts.onProgress(pct);
     if (t < DURATION) requestAnimationFrame(frame);
     else if (recorder && recorder.state !== 'inactive') recorder.stop();
-    else videoBusy = false;
+    else { videoBusy = false; hideWork(600); if(opts.onDone)opts.onDone(null); }
   })(start);
 }
-$('#videoBtn').onclick = makeVideo;
+$('#videoBtn').onclick = () => makeVideo();
 $('#videoDownload').onclick = () => {
   if (!lastVideoUrl) return;
   const a = document.createElement('a');
   a.href = lastVideoUrl; a.download = 'krythor-video.webm'; a.click();
 };
-// chat থেকে: “মেঘনা নদীর ভিডিও বানাও” -> Video tab খুলে ছবিসহ বানিয়ে দাও
-function makeVideoFromChat(req) {
-  openTab('video');
+// chat থেকে ভিডিও: Home chat-এই থাকবে, tab বদলাবে না।
+// logo-র কাছে progress, শেষে video + download + voice এই chat-এই আসবে।
+function makeVideoFromChat(req, botDiv) {
+  // Home chat-এ থাকো (আগে Video tab-এ চলে যেত — এখন আর না)
   if (req.template && VIDEO_TEMPLATES[req.template]) {
-    document.querySelector(`#videoTemplates button[data-t="${req.template}"]`)?.click();
+    const t=VIDEO_TEMPLATES[req.template];
+    $('#videoText').value=t.text; $('#videoSub').value=t.sub;
+    $('#videoEffect').value=t.effect; $('#videoMusic').value=t.music; videoTheme=t.theme;
   }
   if (req.text) $('#videoText').value = req.text;
   drawFrame(0);
-  const box = $('#videoResult');
-  if (!req.imageUrl) { box.textContent = 'লেখা বসানো হইছে ✅ ছবি বেছে ▶ Make video চাপ দাও, বা ছাড়াই বানাও।'; return; }
-  box.textContent = 'Making image… 🎨 Then the video will be made, please wait';
+  const host = botDiv || addMsg('bot','ভিডিও বানাচ্ছি বন্ধু 🎬');
+  const cp = chatProgress(host,'Making video… 🎬');
+  showWork('Making video… 🎬',2);
+  const finish=(url)=>{
+    cp.done();
+    if(url){
+      const v=document.createElement('video');
+      v.className='chat-video'; v.controls=true; v.playsInline=true; v.src=url;
+      host.appendChild(v);
+      const dl=document.createElement('a');
+      dl.href=url; dl.download='krythor-video.webm';
+      dl.textContent='⬇ Download video'; dl.className='media-download';
+      host.appendChild(dl);
+      const ready='ভিডিও হইছে বন্ধু 🎬';
+      addVoiceButton(host,ready); speak(ready);
+    } else {
+      host.appendChild(document.createTextNode(' এই browser-এ video download হবে না বন্ধু, Chrome-এ খুলো।'));
+    }
+    host.scrollIntoView({behavior:'smooth',block:'end'});
+  };
+  const startVideo=(withImg,img)=>{
+    if(withImg&&img)videoImgs=[img]; else if(!withImg)videoImgs=[];
+    drawFrame(0);
+    makeVideo({onProgress:pct=>{cp.set('Making video… 🎬',pct);},onDone:finish});
+  };
+  if (!req.imageUrl) { startVideo(false); return; }
+  cp.set('Making image… 🎨',5); showWork('Making image… 🎨',5);
+  let fake=5; const fakeTimer=setInterval(()=>{fake=Math.min(60,fake+3);showWork('Making image… 🎨',fake);cp.set('Making image… 🎨',fake);},700);
   const img = new Image();
   img.crossOrigin = 'anonymous';
   let started = false;
-  const startVideo = (withImg) => { if (started) return; started = true; if (withImg) videoImgs = [img]; drawFrame(0); makeVideo(); };
-  img.onload = () => startVideo(true);
-  img.onerror = () => { box.textContent = 'Image is taking too long 😔 Making the video without it…'; startVideo(false); };
-  setTimeout(() => { if (!started) { box.textContent = 'Making the video… 🎬'; startVideo(false); } }, 25000);
+  const go=(withImg)=>{ if(started)return; started=true; clearInterval(fakeTimer); startVideo(withImg,img); };
+  img.onload = () => go(true);
+  img.onerror = () => go(false);
+  setTimeout(() => go(false), 25000);
   img.src = req.imageUrl;
 }
 applyVideoSize();
