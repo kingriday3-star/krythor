@@ -518,9 +518,13 @@ function buildImage(prompt, style, size) {
 }
 // chat: "একটা বিড়ালের ছবি বানাও" -> make the image right in chat
 function imageIntent(message) {
-  const m = String(message || '').trim();
+  const m = String(message || '').trim().replace(/^(তুমি|please|দয়া করে)\s+/i, '');
   if (/(শেখাও|শিখাও|কিভাবে|কীভাবে|কেমন করে|নিয়ম|prompt|teach|how to|tips)/i.test(m)) return null;
   if (/surprise|সারপ্রাইজ|random/i.test(m) && /(ছবি|পিক|image|picture)/i.test(m))
+    return { prompt: SURPRISE_PROMPTS[Math.floor(Math.random() * SURPRISE_PROMPTS.length)], style: 'none' };
+  // generic: "একটা ছবি বানিয়ে দাও" / "ছবি বানাও" / "make an image" -> make one directly
+  if (/^(একটা|একটি|আরেকটা|একখান)?\s*(ছবি|পিক|image|picture|photo)(টা)?\s*(বানাও|বানিয়ে দাও|বানিয়ে দাও|বানাইয়া দাও|দাও|আঁকো|আকো|করো)?\s*[.!]?$/i.test(m)
+    || /^(make|draw|generate)\s+(an?\s+)?(image|picture|photo)\s*[.!]?$/i.test(m))
     return { prompt: SURPRISE_PROMPTS[Math.floor(Math.random() * SURPRISE_PROMPTS.length)], style: 'none' };
   const match = m.match(/^(?:একটা|একটি)?\s*(.+?)\s*(?:এর|র)?\s*(?:ছবি|পিক|image|picture|photo)\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|দাও|আঁকো|আকো|make|draw|generate)?\s*[.!]?$/i)
     || m.match(/^(?:ছবি|পিক|image|picture)\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|make|draw|generate)\s*[:\-]?\s*(.+)$/i)
@@ -541,8 +545,15 @@ function imageIntent(message) {
 
 // chat: "মেঘনা নদীর ভিডিও বানাও" -> Video tab-এ ছবিসহ animated video
 function videoIntent(message) {
-  const m = String(message || '').trim();
+  const m = String(message || '').trim().replace(/^(তুমি|please|দয়া করে)\s+/i, '');
   if (/(শেখাও|শিখাও|কিভাবে|কীভাবে|কেমন করে|নিয়ম|prompt|teach|how to|tips|viral|copyright|ইনকাম|income)/i.test(m)) return null;
+  // generic: "একটা ভিডিও বানিয়ে দাও" / "ভিডিও বানাও" / "make a video" -> make one directly, no instructions
+  if (/^(একটা|একটি|আরেকটা|একখান)?\s*(ভিডিও|video|reel|রিল)(টা)?\s*(বানাও|বানিয়ে দাও|বানিয়ে দাও|বানাইয়া দাও|দাও|করো)?\s*[.!]?$/i.test(m)
+    || /^(make|create)\s+(a\s+)?(video|reel)\s*[.!]?$/i.test(m)) {
+    const subject = SURPRISE_PROMPTS[Math.floor(Math.random() * SURPRISE_PROMPTS.length)];
+    const img = buildImage(subject, 'none', 'wallpaper');
+    return { subject, template: null, text: 'KRYTHOR', imageUrl: img.url, promptUsed: img.promptUsed };
+  }
   const match = m.match(/^(?:একটা|একটি)?\s*(.+?)\s*(?:এর|র)?\s*(?:ভিডিও|video|reel|রিল)\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|দাও|make|create)?\s*[.!]?$/i)
     || m.match(/^(?:ভিডিও|video|reel|রিল)\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|make|create)\s*[:\-]?\s*(.+)$/i)
     || m.match(/^(?:make|create)\s+(?:a\s+)?(?:video|reel)\s+(?:of\s+)?(.+)$/i);
@@ -660,6 +671,22 @@ const server = http.createServer(async (req, res) => {
       if (khata) return sendJson(res, 200, khata);
       const fishFeed = fishFeedReply(msg);
       if (fishFeed) return sendJson(res, 200, { reply: fishFeed, source: 'fish-feed-calculator' });
+      // 0a) follow-up "তুমি বানিয়ে দাও" -> do what was asked before (video/image), directly
+      if (/^(তুমি\s*)?(আরেকটা\s*)?(বানিয়ে দাও|বানিয়ে দাও|বানাইয়া দাও|বানাও|করে দাও|দাও|make it|do it)\s*[.!]?$/i.test(msg)) {
+        const prevUsers = (Array.isArray(history) ? history : []).filter(h => h && h.role === 'user').map(h => String(h.content || ''));
+        if (prevUsers.length && prevUsers[prevUsers.length - 1].trim() === msg) prevUsers.pop();
+        let done = null;
+        for (const prev of [...prevUsers].reverse()) {
+          const v = videoIntent(prev);
+          if (v) { done = { reply: 'ভিডিও বানাচ্ছি বন্ধু 🎬 Video tab খুলছি — নিজে নিজেই ভিডিও হবে, শেষে ⬇ Download চাপ দিও।', source: 'video', videoRequest: v }; break; }
+          const im = imageIntent(prev);
+          if (im) { const img = buildImage(im.prompt, im.style, 'square'); done = { reply: 'ছবি বানাচ্ছি বন্ধু 🎨 একটু অপেক্ষা করো, নিচে আসছে…', source: 'image', imageUrl: img.url, promptUsed: img.promptUsed }; break; }
+          if (/(ভিডিও|video|reel|রিল)/i.test(prev)) { const v2 = videoIntent('একটা ভিডিও বানিয়ে দাও'); done = { reply: 'ভিডিও বানাচ্ছি বন্ধু 🎬 Video tab খুলছি — নিজে নিজেই ভিডিও হবে, শেষে ⬇ Download চাপ দিও।', source: 'video', videoRequest: v2 }; break; }
+          if (/(ছবি|পিক|image|picture|photo)/i.test(prev)) { const im2 = imageIntent('একটা ছবি বানিয়ে দাও'); const img = buildImage(im2.prompt, im2.style, 'square'); done = { reply: 'ছবি বানাচ্ছি বন্ধু 🎨 একটু অপেক্ষা করো, নিচে আসছে…', source: 'image', imageUrl: img.url, promptUsed: img.promptUsed }; break; }
+        }
+        if (!done) { const v3 = videoIntent('একটা ভিডিও বানিয়ে দাও'); done = { reply: 'ভিডিও বানাচ্ছি বন্ধু 🎬 Video tab খুলছি — নিজে নিজেই ভিডিও হবে, শেষে ⬇ Download চাপ দিও।', source: 'video', videoRequest: v3 }; }
+        return sendJson(res, 200, done);
+      }
       // 0b) video request in chat -> open Video tab and make it there
       const vidReq = videoIntent(msg);
       if (vidReq) {

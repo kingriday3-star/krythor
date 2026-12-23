@@ -419,8 +419,11 @@ function makeVideoFromChat(req) {
   box.textContent = 'Making image… 🎨 Then the video will be made, please wait';
   const img = new Image();
   img.crossOrigin = 'anonymous';
-  img.onload = () => { videoImgs = [img]; drawFrame(0); makeVideo(); };
-  img.onerror = () => { box.textContent = 'Image is taking too long 😔 Making the video without it…'; makeVideo(); };
+  let started = false;
+  const startVideo = (withImg) => { if (started) return; started = true; if (withImg) videoImgs = [img]; drawFrame(0); makeVideo(); };
+  img.onload = () => startVideo(true);
+  img.onerror = () => { box.textContent = 'Image is taking too long 😔 Making the video without it…'; startVideo(false); };
+  setTimeout(() => { if (!started) { box.textContent = 'Making the video… 🎬'; startVideo(false); } }, 25000);
   img.src = req.imageUrl;
 }
 applyVideoSize();
