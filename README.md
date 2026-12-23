@@ -47,3 +47,9 @@ Krythor হলো Hridoy-এর নিজের trainable AI app। Web-এ চ�
 KRYTHOR_ADMIN_PASS=yourpassword npm start
 # তারপর browser-এ http://localhost:3000
 ```
+
+## Master prompt + Ollama (Hridoy-এর master code)
+
+- Hridoy-এর দেওয়া master prompt-এর নিয়মগুলো (সরাসরি উত্তর, ড্রোন, কৃষি, মাছের খামার, স্বাস্থ্য, মনের কথা ইত্যাদি) Krythor-এর system prompt-এ যোগ করা আছে — OpenAI / Gemini / Groq / Ollama, যেটাই চলুক। Hridoy-এর শেখানো direct উত্তর, romantic/sexy আর গালি চাইলে গালি — এগুলো আগের মতোই থাকবে, সবার আগে।
+- **Ollama Render-এ সরাসরি চলবে না** — `localhost:11434` মানে নিজের computer, Render-এর server-এ Ollama নেই। Ollama চালাতে চাইলে নিজের computer/VPS-এ Ollama চালিয়ে তার reachable URL Render Environment-এ বসাতে হবে: `OLLAMA_URL` (যেমন tunnel URL) আর চাইলে `OLLAMA_MODEL=gemma3`। না বসালে Krythor আগের মতোই চলবে।
+- Local computer-এ master code চালাতে: ollama.com থেকে Ollama install → `ollama pull gemma3` → `python master_ai.py`

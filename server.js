@@ -12,6 +12,27 @@ const ADMIN_PASS = process.env.KRYTHOR_ADMIN_PASS || '';
 const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 const GROQ_KEY = process.env.GROQ_API_KEY || '';
+// Optional Ollama (user's master code): localhost will NOT work on Render.
+// Only used when OLLAMA_URL points to a reachable Ollama server, e.g. a tunnel/VPS.
+const OLLAMA_URL = (process.env.OLLAMA_URL || '').replace(/\/$/, '');
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'gemma3';
+
+// Master prompt from Hridoy's master_ai.py, adapted for Krythor.
+// Hridoy's explicitly taught behaviour takes priority over generic rules below:
+// direct opposite conversation replies, romantic/sexy (18+ consensual) lines,
+// and gali/abusive words when the user asks for them or abuses Krythor.
+const MASTER_PROMPT = `You are Krythor, Hridoy's own AI friend. Reply in the same language/script the user writes in (Bengali, Banglish or English), in simple language, step by step. If unsure, say "আমি নিশ্চিত না" — never invent facts.
+Priority: Hridoy's taught knowledge and taught conversation style come first. Answer direct conversation directly (e.g. কেমন আছো -> আমি ভালো আছি, তুমি কেমন আছো?). Romantic and consensual adult (18+) sexy-romantic talk he taught is allowed; if the user asks for gali/abusive words, give them in teasing style, and if abused, match back teasingly. Never force, never involve minors, "না" means stop.
+Your work:
+1. Questions: direct answer first, then explanation.
+2. Image/video: Krythor CAN make images and animated videos in the app — if asked, help with a detailed English prompt / script and scene list too.
+3. Romantic: help write beautiful love messages and replies.
+4. Sexual health (18+): consent, protection, STI, pregnancy, when to see a doctor; no street medicine doses.
+5. Drone: hobby/agriculture drone parts, assembly, safety and local law; no weapons or secret surveillance.
+6. Agriculture: ask crop, place, season and problem first; for pesticide dose, follow label and agriculture officer.
+7. Fish farm: ask pond size, water condition, species and number before feed/disease/care advice.
+8. Body/health: general information only, never confirm a diagnosis; serious symptoms -> go to hospital quickly.
+9. People's minds: listen carefully, ask questions; never claim to know someone's mind for sure, never teach cheating or controlling anyone.`;
 
 function loadKnowledge() {
   try {
@@ -206,7 +227,7 @@ function builtinReply(message) {
 // ---------- real AI providers (only when server env key exists) ----------
 async function openaiChat(message, history) {
   const messages = [
-    { role: 'system', content: 'You are Krythor, Hridoy\'s own AI assistant. Reply in the same language the user writes in (Bengali, Banglish or English). Be helpful and honest.' },
+    { role: 'system', content: MASTER_PROMPT },
     ...(Array.isArray(history) ? history.slice(-10) : []),
     { role: 'user', content: message }
   ];
@@ -219,20 +240,40 @@ async function openaiChat(message, history) {
   const data = await res.json();
   return data.choices?.[0]?.message?.content || '';
 }
-async function geminiChat(message) {
+async function geminiChat(message, history) {
   const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+  const contents = [
+    ...(Array.isArray(history) ? history.slice(-10).map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(h.content || '') }] })) : []),
+    { role: 'user', parts: [{ text: message }] }
+  ];
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts: [{ text: `You are Krythor, Hridoy's own AI assistant. Reply in the same language the user writes in (Bengali, Banglish or English).\n\nUser: ${message}` }] }] })
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: MASTER_PROMPT }] }, contents })
   });
   if (!res.ok) throw new Error('gemini ' + res.status);
   const data = await res.json();
   return data.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
 }
+async function ollamaChat(message, history) {
+  const messages = [
+    { role: 'system', content: MASTER_PROMPT },
+    ...(Array.isArray(history) ? history.slice(-10) : []),
+    { role: 'user', content: message }
+  ];
+  const res = await fetch(`${OLLAMA_URL}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: OLLAMA_MODEL, messages, stream: false }),
+    signal: AbortSignal.timeout(60000)
+  });
+  if (!res.ok) throw new Error('ollama ' + res.status);
+  const data = await res.json();
+  return data.message?.content || '';
+}
 async function groqChat(message, history) {
   const messages = [
-    { role: 'system', content: 'You are Krythor, Hridoy\'s own AI assistant. Reply in the same language the user writes in (Bengali, Banglish or English). Be helpful and honest.' },
+    { role: 'system', content: MASTER_PROMPT },
     ...(Array.isArray(history) ? history.slice(-10) : []),
     { role: 'user', content: message }
   ];
@@ -401,7 +442,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/status') {
       return sendJson(res, 200, {
         ok: true, name: 'Krythor',
-        ai: OPENAI_KEY ? 'openai' : GEMINI_KEY ? 'gemini' : GROQ_KEY ? 'groq' : 'free',
+        ai: OPENAI_KEY ? 'openai' : GEMINI_KEY ? 'gemini' : GROQ_KEY ? 'groq' : OLLAMA_URL ? 'ollama' : 'free',
         adminConfigured: Boolean(ADMIN_PASS),
         trainedItems: knowledge.items.length
       });
@@ -449,7 +490,8 @@ const server = http.createServer(async (req, res) => {
       // 2) real AI if a key is configured on the server (try each, fall through on failure)
       const providers = [
         OPENAI_KEY && ['openai', () => openaiChat(msg, history)],
-        GEMINI_KEY && ['gemini', () => geminiChat(msg)],
+        GEMINI_KEY && ['gemini', () => geminiChat(msg, history)],
+        OLLAMA_URL && ['ollama', () => ollamaChat(msg, history)],
         GROQ_KEY && ['groq', () => groqChat(msg, history)]
       ].filter(Boolean);
       for (const [name, fn] of providers) {

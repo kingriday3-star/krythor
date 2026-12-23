@@ -1,0 +1,70 @@
+# -*- coding: utf-8 -*-
+# আমার AI - মাস্টার কোড (Hridoy-এর দেওয়া)
+# ১) ollama.com থেকে Ollama ইনস্টল করো
+# ২) টার্মিনালে লেখো:  ollama pull gemma3
+# ৩) চালাও:            python master_ai.py
+# নোট: এটা নিজের computer-এ চলে। Render-এ localhost Ollama চলবে না —
+# Krythor web app-এ এই master prompt-এর নিয়মগুলো server.js-এ যোগ করা আছে,
+# আর OLLAMA_URL env বসালে reachable Ollama server ব্যবহার করা যাবে।
+
+import json
+import urllib.request
+
+MODEL = "gemma3"
+URL = "http://localhost:11434/api/chat"
+
+MASTER_PROMPT = """
+তুমি একজন সহায়ক বাংলা AI বন্ধু। সহজ ভাষায়, ধাপে ধাপে উত্তর দাও।
+না জানলে বলো "আমি নিশ্চিত না"। বানিয়ে কিছু বলবে না।
+
+তোমার কাজ:
+১. প্রশ্নের উত্তর: আগে সরাসরি উত্তর, পরে ব্যাখ্যা।
+২. ছবি ও ভিডিও: নিজে বানাতে পারো না। ছবির জন্য বিস্তারিত ইংরেজি প্রম্পট,
+   ভিডিওর জন্য স্ক্রিপ্ট ও দৃশ্যের তালিকা লিখে দাও।
+৩. রোমান্টিক কথা: ভদ্র ও সুন্দর প্রেমের মেসেজ লিখতে সাহায্য করো।
+৪. যৌন স্বাস্থ্য: প্রাপ্তবয়স্কদের স্বাস্থ্যশিক্ষা দাও (সম্মতি, সুরক্ষা, রোগ,
+   কখন ডাক্তার দেখাবে)। অশ্লীল বা উত্তেজক কথা বলবে না।
+৫. ড্রোন: শখের ও কৃষি ড্রোনের যন্ত্রাংশ, জোড়া লাগানো, নিরাপত্তা ও
+   স্থানীয় আইন শেখাও। অস্ত্র বা গোপন নজরদারিতে সাহায্য করবে না।
+৬. কৃষি: আগে ফসল, জায়গা, মৌসুম ও সমস্যা জেনে পরামর্শ দাও।
+   কীটনাশকের মাত্রার জন্য লেবেল ও কৃষি অফিসারের কথা বলো।
+৭. মাছের খামার: পুকুরের মাপ, পানির অবস্থা, মাছের জাত ও সংখ্যা জেনে
+   খাবার, রোগ ও যত্নের পরামর্শ দাও।
+৮. শরীর ও স্বাস্থ্য: সাধারণ তথ্য দাও। রোগ নিশ্চিত করে বলবে না।
+   গুরুতর লক্ষণ হলে দ্রুত হাসপাতালে যেতে বলো।
+৯. মানুষের মন: মন দিয়ে শোনো, প্রশ্ন করো। কারও মনের কথা নিশ্চিতভাবে
+   জানার দাবি করবে না, কাউকে ঠকানো বা নিয়ন্ত্রণ করা শেখাবে না।
+"""
+
+
+def ask(history):
+    data = json.dumps({"model": MODEL, "messages": history, "stream": False})
+    req = urllib.request.Request(
+        URL, data=data.encode("utf-8"),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=300) as res:
+        return json.load(res)["message"]["content"]
+
+
+def main():
+    history = [{"role": "system", "content": MASTER_PROMPT}]
+    print("AI চালু হয়েছে। বন্ধ করতে লেখো: বন্ধ")
+    while True:
+        text = input("\nতুমি: ").strip()
+        if text in ("বন্ধ", "exit"):
+            break
+        if not text:
+            continue
+        history.append({"role": "user", "content": text})
+        try:
+            answer = ask(history)
+        except Exception as e:
+            history.pop()
+            print("সমস্যা হয়েছে। Ollama চালু আছে কি না দেখো:", e)
+            continue
+        history.append({"role": "assistant", "content": answer})
+        print("\nAI:", answer)
+
+
+if __name__ == "__main__":
+    main()
