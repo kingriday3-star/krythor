@@ -160,6 +160,8 @@ select.fsel{width:100%;background:#1c1c1e;border:1px solid #2c2c2e;color:#fff;bo
 .chat-progress{margin-top:10px;font-size:13px;color:#d8d8de}
 .chat-progress .work-bar{margin-top:6px}
 .voice-play{display:inline-block;margin-top:10px;margin-right:8px;background:#2c2c2e;color:#fff;border:0;border-radius:999px;padding:7px 13px;cursor:pointer;font-size:13px}
+.msg.voice-bubble{border:1px solid #3a3a3c}
+.msg.voice-bubble .voice-play{background:#14532d}
 .media-download{display:inline-block;margin-top:10px;color:#22d3ee}
 
 

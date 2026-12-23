@@ -543,6 +543,21 @@ function imageIntent(message) {
   return { prompt: subject, style };
 }
 
+// chat: "একটা ভয়েস বানাও তর নানির হেডা" -> ঠিক ওই কথাটাই Home chat-এ voice bubble-এ বলবে (dictated wording as-is)
+function voiceIntent(message) {
+  const m = String(message || '').trim().replace(/^(তুমি|please|দয়া করে)\s+/i, '');
+  if (/(শেখাও|শিখাও|কিভাবে|কীভাবে|কেমন করে|নিয়ম|teach|how to)/i.test(m)) return null;
+  const match = m.match(/^(?:ভয়েসে|ভয়েসে|voice-?এ)\s*(?:বলো|বানাও|দাও|পাঠাও)?\s*[:：\-]?\s*(.+)$/i)
+    || m.match(/^(?:একটা|একটি|আরেকটা|একখান)?\s*(?:ভয়েস|ভয়েস|voice|অডিও|audio)(?:টা)?(?=\s|$|[:：\-])\s*(?:বানাও|বানিয়ে দাও|বানিয়ে দাও|বানাইয়া দাও|দাও|করো|বলো|পাঠাও|make|create|send)?\s*[:：\-]?\s*(.*)$/i)
+    || m.match(/^(?:say|speak|voice)\s*[:：\-]?\s+(.+)$/i)
+    || m.match(/^(?:make|create|send)\s+(?:a\s+)?(?:voice|audio)(?:\s+(?:saying|of))?\s*[:：\-]?\s*(.*)$/i);
+  if (!match) return null;
+  let text = (match[1] || '').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+  // "ভয়েস বানাও" alone -> ask what to say
+  if (!text) return { text: null };
+  return { text: text.slice(0, 600) };
+}
+
 // chat: "মেঘনা নদীর ভিডিও বানাও" -> Video tab-এ ছবিসহ animated video
 function videoIntent(message) {
   const m = String(message || '').trim().replace(/^(তুমি|please|দয়া করে)\s+/i, '');
@@ -671,12 +686,20 @@ const server = http.createServer(async (req, res) => {
       if (khata) return sendJson(res, 200, khata);
       const fishFeed = fishFeedReply(msg);
       if (fishFeed) return sendJson(res, 200, { reply: fishFeed, source: 'fish-feed-calculator' });
+      // 0a-voice) "একটা ভয়েস বানাও X" -> speak X exactly as dictated, voice bubble on Home
+      const voiceReq = voiceIntent(msg);
+      if (voiceReq) {
+        if (!voiceReq.text) return sendJson(res, 200, { reply: 'কি বলবো বন্ধু? এভাবে লেখো: একটা ভয়েস বানাও তোমার কথা', source: 'voice' });
+        return sendJson(res, 200, { reply: voiceReq.text, source: 'voice', voiceRequest: voiceReq });
+      }
       // 0a) follow-up "তুমি বানিয়ে দাও" -> do what was asked before (video/image), directly
       if (/^(তুমি\s*)?(আরেকটা\s*)?(বানিয়ে দাও|বানিয়ে দাও|বানাইয়া দাও|বানাও|করে দাও|দাও|make it|do it)\s*[.!]?$/i.test(msg)) {
         const prevUsers = (Array.isArray(history) ? history : []).filter(h => h && h.role === 'user').map(h => String(h.content || ''));
         if (prevUsers.length && prevUsers[prevUsers.length - 1].trim() === msg) prevUsers.pop();
         let done = null;
         for (const prev of [...prevUsers].reverse()) {
+          const vc = voiceIntent(prev);
+          if (vc && vc.text) { done = { reply: vc.text, source: 'voice', voiceRequest: vc }; break; }
           const v = videoIntent(prev);
           if (v) { done = { reply: 'ভিডিও বানাচ্ছি বন্ধু 🎬 Video tab খুলছি — নিজে নিজেই ভিডিও হবে, শেষে ⬇ Download চাপ দিও।', source: 'video', videoRequest: v }; break; }
           const im = imageIntent(prev);

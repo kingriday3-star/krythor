@@ -133,7 +133,7 @@ async function sendChat() {
     });
     const data = await res.json();
     typing.remove(); setAvatar('', '');
-    if(!data.imageUrl&&!data.videoRequest)hideWork(400);
+    if(!data.imageUrl&&!data.videoRequest&&!data.voiceRequest)hideWork(400);
     const reply = data.reply || 'দুঃখিত, উত্তর পাইনি।';
     if (data.action === 'clear') { // নতুন command: আগের chat History-তে রেখে clear
       archiveCurrentChat();
@@ -165,8 +165,18 @@ async function sendChat() {
       botDiv.appendChild(img);
     }
     if (data.videoRequest) makeVideoFromChat(data.videoRequest, botDiv);
+    if (data.voiceRequest && data.voiceRequest.text) {
+      // Home chat-এই voice bubble: logo-র কাছে progress, তারপর ঠিক ওই কথাটা voice-এ বলবে
+      botDiv.classList.add('voice-bubble');
+      showWork('Making voice… 🎙️', 60);
+      const cp = chatProgress(botDiv, 'Making voice… 🎙️');
+      setTimeout(() => {
+        cp.done(); showWork('Voice ready ✅', 100); hideWork(1200);
+        speak(data.voiceRequest.text, true); // explicit voice request: voice OFF থাকলেও বলবে
+      }, 350);
+    }
     history.push({ role: 'assistant', content: reply }); saveHistory();
-    speak(reply);
+    if (!data.voiceRequest) speak(reply);
   } catch (e) {
     typing.remove(); setAvatar('', ''); hideWork();
     addMsg('bot', 'Network সমস্যা বন্ধু, আবার চেষ্টা করো।');
