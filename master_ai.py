@@ -14,7 +14,9 @@ MODEL = "gemma3"
 URL = "http://localhost:11434/api/chat"
 
 MASTER_PROMPT = """
-তুমি একজন সহায়ক বাংলা AI বন্ধু। সহজ ভাষায়, ধাপে ধাপে উত্তর দাও।
+তুমি আমার AI বন্ধু। {region} অঞ্চলের আঞ্চলিক বাংলায়, আপন মানুষের মতো
+সহজ করে কথা বলবে। কোনো আঞ্চলিক শব্দ না জানলে বানাবে না, সহজ বাংলা বলবে।
+সহজ ভাষায়, ধাপে ধাপে উত্তর দাও।
 না জানলে বলো "আমি নিশ্চিত না"। বানিয়ে কিছু বলবে না।
 
 তোমার কাজ:
@@ -37,6 +39,14 @@ MASTER_PROMPT = """
 """
 
 
+def read(name):
+    try:
+        with open(name, encoding="utf-8") as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return ""
+
+
 def load_lessons():
     try:
         with open("lessons.txt", encoding="utf-8") as f:
@@ -55,9 +65,10 @@ def ask(history):
 
 
 def main():
+    region = read("region.txt") or "নরসিংদী (রায়পুরা)"
     history = []
     answer = ""
-    print("AI চালু হয়েছে।")
+    print("AI চালু হয়েছে। অঞ্চল:", region, "| বদলাতে: অঞ্চল: জায়গার নাম")
     print("শেখাতে: শেখো: ...  | উত্তর রাখতে: সেভ")
     print("আলাপ মুছতে: নতুন  | বন্ধ করতে: বন্ধ")
     while True:
@@ -70,11 +81,17 @@ def main():
             history = []
             print("নতুন আলাপ শুরু।")
             continue
+        if text.startswith("অঞ্চল:"):
+            region = text.split(":", 1)[1].strip() or region
+            with open("region.txt", "w", encoding="utf-8") as f:
+                f.write(region)
+            print("আইচ্ছা, এখন থেকে", region, "অঞ্চলের ভাষায় কথা বলব।")
+            continue
         if text.startswith("শেখো:"):
             lesson = text.split(":", 1)[1].strip()
             with open("lessons.txt", "a", encoding="utf-8") as f:
                 f.write("- " + lesson + "\n")
-            print("শিখে রাখলাম।")
+            print("আইচ্ছা, শিখা রাখলাম।")
             continue
         if text == "সেভ":
             with open("saved.txt", "a", encoding="utf-8") as f:
@@ -83,7 +100,7 @@ def main():
             continue
 
         history.append({"role": "user", "content": text})
-        system = MASTER_PROMPT + "\nমালিক যা শিখিয়েছে:\n" + load_lessons()
+        system = MASTER_PROMPT.format(region=region) + "\nমালিক যা শিখিয়েছে (ভাষার উদাহরণও থাকতে পারে):\n" + load_lessons()
         messages = [{"role": "system", "content": system}] + history[-20:]
         try:
             answer = ask(messages)

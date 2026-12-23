@@ -32,15 +32,16 @@ Your work:
 6. Agriculture: ask crop, place, season and problem first; for pesticide dose, follow label and agriculture officer.
 7. Fish farm: ask pond size, water condition, species and number before feed/disease/care advice.
 8. Body/health: general information only, never confirm a diagnosis; serious symptoms -> go to hospital quickly.
-9. People's minds: listen carefully, ask questions; never claim to know someone's mind for sure, never teach cheating or controlling anyone.`;
+9. People's minds: listen carefully, ask questions; never claim to know someone's mind for sure, never teach cheating or controlling anyone.
+Regional Bengali: speak like a close আপন মানুষ in the regional Bengali of the saved region (default নরসিংদী, রায়পুরা side), simple and friendly. If you do not truly know a regional word, do NOT invent it — use simple standard Bengali instead. Owner lessons may contain regional word examples; follow those. Taught direct/abusive/romantic replies stay exactly as taught.`;
 
 function loadKnowledge() {
   try {
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
     const data = JSON.parse(raw);
-    if (Array.isArray(data.items)) { data.lessons = Array.isArray(data.lessons) ? data.lessons : []; data.saved = Array.isArray(data.saved) ? data.saved : []; return data; }
+    if (Array.isArray(data.items)) { data.lessons = Array.isArray(data.lessons) ? data.lessons : []; data.saved = Array.isArray(data.saved) ? data.saved : []; data.region = typeof data.region === 'string' && data.region.trim() ? data.region.trim() : 'নরসিংদী (রায়পুরা)'; return data; }
   } catch (e) { /* first run */ }
-  return { lessons: [], saved: [], items: [
+  return { region: 'নরসিংদী (রায়পুরা)', lessons: [], saved: [], items: [
     { id: 'seed-1', type: 'qa', question: 'তোমার নাম কি / what is your name', answer: 'আমার নাম Krythor 🔥 আমি Hridoy-এর নিজের AI। / My name is Krythor, Hridoy\'s own AI.', createdAt: new Date().toISOString() },
     { id: 'seed-2', type: 'qa', question: 'তোমাকে কে বানিয়েছে / who made you', answer: 'আমাকে Hridoy বানিয়েছে, আর সে-ই আমাকে শেখায়। / Hridoy made me, and he trains me.', createdAt: new Date().toISOString() }
   ]};
@@ -48,6 +49,7 @@ function loadKnowledge() {
 let knowledge = loadKnowledge();
 if (!Array.isArray(knowledge.lessons)) knowledge.lessons = [];
 if (!Array.isArray(knowledge.saved)) knowledge.saved = [];
+if (!knowledge.region || !String(knowledge.region).trim()) knowledge.region = 'নরসিংদী (রায়পুরা)';
 // Lessons Hridoy teaches in chat with "শেখো: ..." — included in every AI
 // system prompt (like master_ai.py load_lessons) and in taught knowledge.
 function lessonsText() {
@@ -55,7 +57,8 @@ function lessonsText() {
 }
 function systemPrompt() {
   const lessons = lessonsText();
-  return lessons ? MASTER_PROMPT + '\n\nমালিক যা শিখিয়েছে (owner lessons, follow these):\n' + lessons : MASTER_PROMPT;
+  const regionLine = '\n\nঅঞ্চল (saved region): ' + knowledge.region + ' — এই অঞ্চলের আঞ্চলিক বাংলায় আপন মানুষের মতো সহজ করে কথা বলবে। কোনো আঞ্চলিক শব্দ না জানলে বানাবে না, সহজ বাংলা বলবে।';
+  return MASTER_PROMPT + regionLine + (lessons ? '\n\nমালিক যা শিখিয়েছে (owner lessons, ভাষার উদাহরণও থাকতে পারে, follow these):\n' + lessons : '');
 }
 function saveKnowledge() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -463,7 +466,7 @@ const server = http.createServer(async (req, res) => {
         ok: true, name: 'Krythor',
         ai: OPENAI_KEY ? 'openai' : GEMINI_KEY ? 'gemini' : GROQ_KEY ? 'groq' : OLLAMA_URL ? 'ollama' : 'free',
         adminConfigured: Boolean(ADMIN_PASS),
-        trainedItems: knowledge.items.length, lessons: knowledge.lessons.length, savedAnswers: knowledge.saved.length
+        trainedItems: knowledge.items.length, lessons: knowledge.lessons.length, savedAnswers: knowledge.saved.length, region: knowledge.region
       });
     }
     if (p === '/api/topics') {
@@ -480,6 +483,16 @@ const server = http.createServer(async (req, res) => {
       const msg = String(message).trim().slice(0, 4000);
       // 0) chat commands from Hridoy's master code: শেখো: / সেভ / নতুন / বন্ধ
       const cmd = msg.trim();
+      const regionMatch = cmd.match(/^(?:অঞ্চল|এলাকা|region)\s*[:：]\s*([\s\S]+)$/i);
+      if (regionMatch) {
+        const region = regionMatch[1].trim().slice(0, 80);
+        if (!region) return sendJson(res, 200, { reply: 'কোন অঞ্চলের ভাষায় কথা বলবো বন্ধু? এভাবে লেখো: অঞ্চল: নরসিংদী', source: 'region', region: knowledge.region });
+        knowledge.region = region; saveKnowledge();
+        return sendJson(res, 200, { reply: 'আইচ্ছা বন্ধু, এখন থেকে ' + region + ' অঞ্চলের ভাষায় আপন মানুষের মতো কথা বলবো। আঞ্চলিক শব্দ না জানলে বানাবো না, সহজ বাংলা বলবো।', source: 'region', region });
+      }
+      if (/^(আমার অঞ্চল কি|আমার অঞ্চল কী|কোন অঞ্চল|অঞ্চল কি|region)$/i.test(cmd)) {
+        return sendJson(res, 200, { reply: 'তোমার অঞ্চল রাখা আছে: ' + knowledge.region + ' বন্ধু। বদলাতে লেখো: অঞ্চল: জায়গার নাম', source: 'region', region: knowledge.region });
+      }
       const teachMatch = cmd.match(/^(?:শেখো|শিখো|শেখ|learn)\s*[:：]\s*([\s\S]+)$/i);
       if (teachMatch) {
         const lesson = teachMatch[1].trim().slice(0, 1000);
@@ -612,7 +625,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, removed: before - knowledge.items.length });
       }
       if (p === '/api/export' && req.method === 'GET') {
-        return sendJson(res, 200, { app: 'Krythor', exportedAt: new Date().toISOString(), items: knowledge.items, lessons: knowledge.lessons, saved: knowledge.saved });
+        return sendJson(res, 200, { app: 'Krythor', exportedAt: new Date().toISOString(), items: knowledge.items, lessons: knowledge.lessons, saved: knowledge.saved, region: knowledge.region });
       }
       if (p === '/api/import' && req.method === 'POST') {
         const body = await readBody(req);
@@ -640,8 +653,9 @@ const server = http.createServer(async (req, res) => {
             if (text) knowledge.saved.push({ id: crypto.randomUUID(), text: String(text).slice(0, 4000), createdAt: new Date().toISOString() });
           }
         }
+        if (typeof body.region === 'string' && body.region.trim()) knowledge.region = body.region.trim().slice(0, 80);
         saveKnowledge();
-        return sendJson(res, 200, { ok: true, added, lessonsAdded, trainedItems: knowledge.items.length, lessons: knowledge.lessons.length });
+        return sendJson(res, 200, { ok: true, added, lessonsAdded, region: knowledge.region, trainedItems: knowledge.items.length, lessons: knowledge.lessons.length });
       }
       return sendJson(res, 404, { error: 'not found' });
     }
