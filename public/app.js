@@ -58,7 +58,11 @@ function speak(text, force) {
   // safety: voice শেষের খবর না এলে নিজে থামবে
   talkTimer = setTimeout(stopTalking, Math.min(30000, 1500 + clean.length * 110));
 }
-avatarBtn.onclick = () => speak('হ্যালো বন্ধু! আমি Krythor। আমাকে কিছু বলো, আমি voice-এ উত্তর দিবো।', true);
+avatarBtn.onclick = () => {
+  const greeting = 'হ্যালো বন্ধু! আমি Krythor। আমাকে কিছু বলো।';
+  if ($('#speakToggle').checked) speak(greeting, true);
+  else addMsg('bot', greeting);
+};
 
 async function sendChat() {
   const input = $('#chatInput');
@@ -563,12 +567,16 @@ $('#sideSearch').addEventListener('input',e=>{
   document.querySelectorAll('.side-item').forEach(b=>{b.style.display=!q||b.textContent.toLowerCase().includes(q)?'':'none';});
 });
 $('#plusBtn').onclick=()=>openTab('image');
-$('#voiceNavBtn').onclick=()=>{
-  const t=$('#speakToggle'); t.checked=!t.checked;
+function setVoiceReply(on, save) {
+  const t=$('#speakToggle'); t.checked=!!on;
   $('#voiceNavBtn').classList.toggle('on',t.checked);
   $('#voiceNavBtn').classList.toggle('off',!t.checked);
+  if (save) { try { localStorage.setItem('krythor-voice-reply', t.checked ? 'on' : 'off'); } catch (e) {} }
   if(!t.checked && 'speechSynthesis' in window) speechSynthesis.cancel();
-};
+}
+// Voice reply default OFF — Settings / bottom speaker থেকে চালু করা যাবে, choice save থাকে
+setVoiceReply((() => { try { return localStorage.getItem('krythor-voice-reply') === 'on'; } catch (e) { return false; } })(), false);
+$('#voiceNavBtn').onclick=()=>{ setVoiceReply(!$('#speakToggle').checked, true); };
 $('#chatInput').addEventListener('input',e=>{
   const has=!!e.target.value.trim();
   $('#sendBtn').classList.toggle('hidden',!has);
