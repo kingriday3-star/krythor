@@ -16,7 +16,7 @@ function addMsg(role, text, source) {
   div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
   div.innerHTML = renderText(text) +
     (role === 'bot' ? `<button class="copy" title="Copy">⧉</button>` : '') +
-    (source ? `<div class="src">${source === 'trained' ? '🧠 From trained knowledge' : source === 'free' ? '⚡ Krythor free' : '🤖 ' + source}</div>` : '');
+    (source ? `<div class="src">${source === 'trained' || source === 'lesson' ? '🧠 From trained knowledge' : source === 'saved' ? '💾 Saved' : source === 'free' || source === 'command' || source === 'conversation' ? '⚡ Krythor free' : '🤖 ' + source}</div>` : '');
   const copyBtn = div.querySelector('.copy');
   if (copyBtn) copyBtn.onclick = () => { navigator.clipboard?.writeText(text); copyBtn.textContent = '✓'; setTimeout(() => copyBtn.textContent = '⧉', 1200); };
   messagesEl.appendChild(div);
@@ -72,11 +72,21 @@ async function sendChat() {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, history: history.slice(-10) })
+      body: JSON.stringify({ message: text, history: history.slice(-10), lastAnswer: ([...history].reverse().find(h => h.role === 'assistant') || {}).content || '' })
     });
     const data = await res.json();
     typing.remove(); setAvatar('', '');
     const reply = data.reply || 'দুঃখিত, উত্তর পাইনি।';
+    if (data.action === 'clear') { // নতুন command: clear chat, then show reply
+      history = []; saveHistory(); messagesEl.innerHTML = '';
+      addMsg('bot', reply, data.source); speak(reply); return;
+    }
+    if (/^(সেভ|save)$/i.test(text)) { // keep a copy on this phone too
+      try {
+        const last = ([...history].reverse().find(h => h.role === 'assistant') || {}).content;
+        if (last) { const saved = JSON.parse(localStorage.getItem('krythor-saved') || '[]'); saved.push(last); localStorage.setItem('krythor-saved', JSON.stringify(saved.slice(-200))); }
+      } catch (e) {}
+    }
     const botDiv = addMsg('bot', reply, data.source);
     if (data.imageUrl) {
       const img = document.createElement('img');

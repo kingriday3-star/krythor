@@ -37,6 +37,14 @@ MASTER_PROMPT = """
 """
 
 
+def load_lessons():
+    try:
+        with open("lessons.txt", encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
 def ask(history):
     data = json.dumps({"model": MODEL, "messages": history, "stream": False})
     req = urllib.request.Request(
@@ -47,17 +55,38 @@ def ask(history):
 
 
 def main():
-    history = [{"role": "system", "content": MASTER_PROMPT}]
-    print("AI চালু হয়েছে। বন্ধ করতে লেখো: বন্ধ")
+    history = []
+    answer = ""
+    print("AI চালু হয়েছে।")
+    print("শেখাতে: শেখো: ...  | উত্তর রাখতে: সেভ")
+    print("আলাপ মুছতে: নতুন  | বন্ধ করতে: বন্ধ")
     while True:
         text = input("\nতুমি: ").strip()
-        if text in ("বন্ধ", "exit"):
-            break
         if not text:
             continue
+        if text in ("বন্ধ", "exit"):
+            break
+        if text == "নতুন":
+            history = []
+            print("নতুন আলাপ শুরু।")
+            continue
+        if text.startswith("শেখো:"):
+            lesson = text.split(":", 1)[1].strip()
+            with open("lessons.txt", "a", encoding="utf-8") as f:
+                f.write("- " + lesson + "\n")
+            print("শিখে রাখলাম।")
+            continue
+        if text == "সেভ":
+            with open("saved.txt", "a", encoding="utf-8") as f:
+                f.write(answer + "\n\n")
+            print("saved.txt ফাইলে রাখলাম।")
+            continue
+
         history.append({"role": "user", "content": text})
+        system = MASTER_PROMPT + "\nমালিক যা শিখিয়েছে:\n" + load_lessons()
+        messages = [{"role": "system", "content": system}] + history[-20:]
         try:
-            answer = ask(history)
+            answer = ask(messages)
         except Exception as e:
             history.pop()
             print("সমস্যা হয়েছে। Ollama চালু আছে কি না দেখো:", e)

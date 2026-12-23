@@ -38,14 +38,25 @@ function loadKnowledge() {
   try {
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
     const data = JSON.parse(raw);
-    if (Array.isArray(data.items)) return data;
+    if (Array.isArray(data.items)) { data.lessons = Array.isArray(data.lessons) ? data.lessons : []; data.saved = Array.isArray(data.saved) ? data.saved : []; return data; }
   } catch (e) { /* first run */ }
-  return { items: [
+  return { lessons: [], saved: [], items: [
     { id: 'seed-1', type: 'qa', question: 'তোমার নাম কি / what is your name', answer: 'আমার নাম Krythor 🔥 আমি Hridoy-এর নিজের AI। / My name is Krythor, Hridoy\'s own AI.', createdAt: new Date().toISOString() },
     { id: 'seed-2', type: 'qa', question: 'তোমাকে কে বানিয়েছে / who made you', answer: 'আমাকে Hridoy বানিয়েছে, আর সে-ই আমাকে শেখায়। / Hridoy made me, and he trains me.', createdAt: new Date().toISOString() }
   ]};
 }
 let knowledge = loadKnowledge();
+if (!Array.isArray(knowledge.lessons)) knowledge.lessons = [];
+if (!Array.isArray(knowledge.saved)) knowledge.saved = [];
+// Lessons Hridoy teaches in chat with "শেখো: ..." — included in every AI
+// system prompt (like master_ai.py load_lessons) and in taught knowledge.
+function lessonsText() {
+  return knowledge.lessons.slice(-100).map(l => '- ' + l.text).join('\n').slice(0, 8000);
+}
+function systemPrompt() {
+  const lessons = lessonsText();
+  return lessons ? MASTER_PROMPT + '\n\nমালিক যা শিখিয়েছে (owner lessons, follow these):\n' + lessons : MASTER_PROMPT;
+}
 function saveKnowledge() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(DATA_FILE, JSON.stringify(knowledge, null, 2));
@@ -97,6 +108,14 @@ function findTrained(message) {
         if (s > bestScore) { bestScore = s; best = item; }
       }
     }
+  }
+  // lessons taught with শেখো: are part of taught knowledge too
+  if (/(কি শিখাইছি|কী শিখিয়েছি|কি শিখিয়েছি|আমার শেখানো|lessons|শেখানো জিনিস)/.test(m) && knowledge.lessons.length) {
+    return { item: { type: 'qa', answer: 'তুমি আমাকে এগুলা শিখাইছো বন্ধু:\n' + knowledge.lessons.map((l, i) => (i + 1) + '. ' + l.text).join('\n') }, score: 1 };
+  }
+  for (const lesson of knowledge.lessons) {
+    const ls = score(message, lesson.text);
+    if (ls > bestScore && ls >= 0.5) { bestScore = ls; best = { type: 'qa', answer: lesson.text }; }
   }
   return bestScore >= 0.34 ? { item: best, score: bestScore } : null;
 }
@@ -227,7 +246,7 @@ function builtinReply(message) {
 // ---------- real AI providers (only when server env key exists) ----------
 async function openaiChat(message, history) {
   const messages = [
-    { role: 'system', content: MASTER_PROMPT },
+    { role: 'system', content: systemPrompt() },
     ...(Array.isArray(history) ? history.slice(-10) : []),
     { role: 'user', content: message }
   ];
@@ -249,7 +268,7 @@ async function geminiChat(message, history) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: MASTER_PROMPT }] }, contents })
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt() }] }, contents })
   });
   if (!res.ok) throw new Error('gemini ' + res.status);
   const data = await res.json();
@@ -257,7 +276,7 @@ async function geminiChat(message, history) {
 }
 async function ollamaChat(message, history) {
   const messages = [
-    { role: 'system', content: MASTER_PROMPT },
+    { role: 'system', content: systemPrompt() },
     ...(Array.isArray(history) ? history.slice(-10) : []),
     { role: 'user', content: message }
   ];
@@ -273,7 +292,7 @@ async function ollamaChat(message, history) {
 }
 async function groqChat(message, history) {
   const messages = [
-    { role: 'system', content: MASTER_PROMPT },
+    { role: 'system', content: systemPrompt() },
     ...(Array.isArray(history) ? history.slice(-10) : []),
     { role: 'user', content: message }
   ];
@@ -444,7 +463,7 @@ const server = http.createServer(async (req, res) => {
         ok: true, name: 'Krythor',
         ai: OPENAI_KEY ? 'openai' : GEMINI_KEY ? 'gemini' : GROQ_KEY ? 'groq' : OLLAMA_URL ? 'ollama' : 'free',
         adminConfigured: Boolean(ADMIN_PASS),
-        trainedItems: knowledge.items.length
+        trainedItems: knowledge.items.length, lessons: knowledge.lessons.length, savedAnswers: knowledge.saved.length
       });
     }
     if (p === '/api/topics') {
@@ -456,10 +475,45 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, topics: cats, trainedItems: knowledge.items.length });
     }
     if (p === '/api/chat' && req.method === 'POST') {
-      const { message, history } = await readBody(req);
+      const { message, history, lastAnswer } = await readBody(req);
       if (!message || !String(message).trim()) return sendJson(res, 400, { error: 'message required' });
       const msg = String(message).trim().slice(0, 4000);
-      // 0) video request in chat -> open Video tab and make it there
+      // 0) chat commands from Hridoy's master code: শেখো: / সেভ / নতুন / বন্ধ
+      const cmd = msg.trim();
+      const teachMatch = cmd.match(/^(?:শেখো|শিখো|শেখ|learn)\s*[:：]\s*([\s\S]+)$/i);
+      if (teachMatch) {
+        const lesson = teachMatch[1].trim().slice(0, 1000);
+        if (!lesson) return sendJson(res, 200, { reply: 'কি শেখাবা বন্ধু? এভাবে লেখো: শেখো: তোমার কথা', source: 'lesson' });
+        if (!knowledge.lessons.some(l => norm(l.text) === norm(lesson))) {
+          knowledge.lessons.push({ id: crypto.randomUUID(), text: lesson, createdAt: new Date().toISOString() });
+          if (knowledge.lessons.length > 500) knowledge.lessons = knowledge.lessons.slice(-500);
+          // "প্রশ্ন = উত্তর" lesson also becomes a taught Q&A item
+          const qa = lesson.split(/\s*(?:=|->|→)\s*/);
+          if (qa.length === 2 && qa[0].trim() && qa[1].trim()) {
+            knowledge.items.push({ id: crypto.randomUUID(), type: 'qa', category: 'lesson', question: qa[0].trim(), answer: qa[1].trim(), createdAt: new Date().toISOString() });
+          }
+          saveKnowledge();
+        }
+        return sendJson(res, 200, { reply: 'শিখে রাখলাম বন্ধু 🧠 এখন থেকে এটা মনে রেখে উত্তর দিবো। (মোট শেখানো: ' + knowledge.lessons.length + 'টা)', source: 'lesson', lessons: knowledge.lessons.length });
+      }
+      if (/^(সেভ|save)$/i.test(cmd)) {
+        const last = String(lastAnswer || (Array.isArray(history) ? [...history].reverse().find(h => h.role === 'assistant')?.content : '') || '').trim();
+        if (!last) return sendJson(res, 200, { reply: 'সেভ করার মতো উত্তর নাই বন্ধু, আগে কিছু জিজ্ঞেস করো।', source: 'saved' });
+        knowledge.saved.push({ id: crypto.randomUUID(), text: last.slice(0, 4000), createdAt: new Date().toISOString() });
+        if (knowledge.saved.length > 200) knowledge.saved = knowledge.saved.slice(-200);
+        saveKnowledge();
+        return sendJson(res, 200, { reply: 'সেভ করে রাখলাম বন্ধু 💾 (মোট সেভ: ' + knowledge.saved.length + 'টা)', source: 'saved', savedAnswers: knowledge.saved.length });
+      }
+      if (/^(নতুন|new)$/i.test(cmd)) {
+        return sendJson(res, 200, { reply: 'নতুন আলাপ শুরু 🔥', source: 'command', action: 'clear' });
+      }
+      if (/(কি শিখাইছি|কী শিখিয়েছি|কি শিখিয়েছি|আমার শেখানো|lessons)/.test(cmd)) {
+        return sendJson(res, 200, { reply: knowledge.lessons.length ? 'তুমি আমাকে এগুলা শিখাইছো বন্ধু:\n' + knowledge.lessons.map((l, i) => (i + 1) + '. ' + l.text).join('\n') : 'এখনো কিছু শেখাও নাই বন্ধু। শেখাতে লেখো: শেখো: তোমার কথা', source: 'lesson', lessons: knowledge.lessons.length });
+      }
+      if (/^(বন্ধ|exit|close)$/i.test(cmd)) {
+        return sendJson(res, 200, { reply: 'আল্লাহ হাফেজ বন্ধু 👋 আবার কথা হবে।', source: 'command', action: 'close' });
+      }
+      // 0b) video request in chat -> open Video tab and make it there
       const vidReq = videoIntent(msg);
       if (vidReq) {
         return sendJson(res, 200, {
@@ -558,7 +612,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, removed: before - knowledge.items.length });
       }
       if (p === '/api/export' && req.method === 'GET') {
-        return sendJson(res, 200, { app: 'Krythor', exportedAt: new Date().toISOString(), items: knowledge.items });
+        return sendJson(res, 200, { app: 'Krythor', exportedAt: new Date().toISOString(), items: knowledge.items, lessons: knowledge.lessons, saved: knowledge.saved });
       }
       if (p === '/api/import' && req.method === 'POST') {
         const body = await readBody(req);
@@ -571,8 +625,23 @@ const server = http.createServer(async (req, res) => {
           const item = { ...it, id: it.id && !seen.has(it.id) ? it.id : crypto.randomUUID() };
           knowledge.items.push(item); seen.add(item.id); added++;
         }
+        let lessonsAdded = 0;
+        if (Array.isArray(body.lessons)) {
+          for (const l of body.lessons) {
+            const text = typeof l === 'string' ? l : l && l.text;
+            if (text && !knowledge.lessons.some(x => norm(x.text) === norm(text))) {
+              knowledge.lessons.push({ id: crypto.randomUUID(), text: String(text).slice(0, 1000), createdAt: new Date().toISOString() }); lessonsAdded++;
+            }
+          }
+        }
+        if (Array.isArray(body.saved)) {
+          for (const sv of body.saved) {
+            const text = typeof sv === 'string' ? sv : sv && sv.text;
+            if (text) knowledge.saved.push({ id: crypto.randomUUID(), text: String(text).slice(0, 4000), createdAt: new Date().toISOString() });
+          }
+        }
         saveKnowledge();
-        return sendJson(res, 200, { ok: true, added, trainedItems: knowledge.items.length });
+        return sendJson(res, 200, { ok: true, added, lessonsAdded, trainedItems: knowledge.items.length, lessons: knowledge.lessons.length });
       }
       return sendJson(res, 404, { error: 'not found' });
     }
