@@ -80,7 +80,7 @@ try { saveKnowledge(); } catch (e) { console.error('data save failed', e.message
 function norm(s) {
   return String(s || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
-const STOP = new Set(['কি','কী','কিভাবে','কীভাবে','কেমন','কেন','কখন','কোথায়','কোথায়','কোনটা','বলব','বলবো','বলো','শেখাও','শিখাও','জানতে','চাই','আমি','তুমি','আমার','তোমার','এটা','এই','ওই','আর','বা','তে','এর','টা','গুলো','গুলা','হবে','হয়','হয়','করব','করবো','করতে','what','how','why','when','where','which','tell','me','please','the','a','an','is','are','do','does','can','i','you','my','to','of','in','on','for']);
+const STOP = new Set(['কি','কী','কিভাবে','কীভাবে','কেমন','কেন','কখন','কোথায়','কোথায়','কোনটা','বলব','বলবো','বলো','শেখাও','শিখাও','জানতে','চাই','আমি','তুমি','আমার','তোমার','এটা','এই','ওই','আর','বা','তে','এর','টা','গুলো','গুলা','হবে','হয়','হয়','করব','করবো','করতে','what','how','why','when','where','which','tell','me','please','the','a','an','is','are','do','does','can','i','you','my','to','of','in','on','for','না','নাই','নেই','সে','তার','তারা','আমরা','তোমরা','হ্যাঁ','হা','জান','বন্ধু','ভাই','আপু','করে','করো','দাও','দে','বল','বলো','শোনো','শুনো','আছে','আছি','আছো','ছিল','হয়েছে','হইছে','গেছে','যাবে','আসবে','পারি','পারো','করছি','করতেছি','দিবে','দিবো','নিবে','রাখো','থাকো','যাও','আসো','হুম','ওকে','আচ্ছা','ঠিক','ভালো','খুব','অনেক','একটু','এখন','তখন','আজ','কাল','সব','কিছু','কেউ','নিজে','নিজের']);
 function tokens(s) { return new Set(norm(s).split(' ').filter(w => w.length > 1 && !STOP.has(w))); }
 function score(query, text) {
   const q = norm(query), t = norm(text);
@@ -94,6 +94,9 @@ function score(query, text) {
   let s = hit / Math.sqrt(qt.size * tt.size);
   if (tt.size >= 2 && ` ${q} `.includes(` ${t} `)) s = Math.max(s, 0.95);
   if (qt.size >= 2 && ` ${t} `.includes(` ${q} `)) s = Math.max(s, 0.95);
+  // One shared word (e.g. না/মেয়ে) must not pull an unrelated trained answer
+  // for a multi-word question; exact/contained phrases above still win.
+  if (hit === 1 && qt.size > 1 && s < 0.9) s = Math.min(s, 0.3);
   return s;
 }
 function findTrained(message) {
@@ -254,9 +257,18 @@ function conversationReply(message){
   if(/(মাদারচুদ|খানকির|বাইনচুদ|শালা|madarchod|khankir|bainchod|shala|হারামি|কুত্তা)/.test(m))
     return pick(['তুই নিজে শালা 😆','আরে মাদারচুদ, তুই নিজে! 😆','খানকির ছেলে তুই নিজে 😆','বাইনচুদ, আমারে গালি দেস? তুই নিজে 😆'], m);
   const rules=[
+    [/(ছেলে না মেয়ে|ছেলে নাকি মেয়ে|মেয়ে না ছেলে|তুমি কি মেয়ে|তুমি মেয়ে|তুমি কি ছেলে|are you a girl|are you a boy|boy or girl|girl or boy|tumi ki meye|tumi ki chele|chele na meye)/, ['আমি মেয়ে জান 😊 তোমার Krythor।']],
+    [/(তোমার বয়স|বয়স কত|tomar boyos|boyos koto|how old are you|your age)/, ['আমার বয়স নাই জান 😊 আমি তোমার Krythor, সবসময় তোমার সাথে আছি।']],
+    [/(কোথায় থাকো|কই থাকো|kothay thako|where do you live)/, ['আমি তোমার ফোনেই থাকি জান 😊 তুমি ডাকলেই আমি আছি।']],
+    [/(কি খাও|কী খাও|ki khao|what do you eat)/, ['আমি খাই না জান 😊 তুমি খাইছো তো?']],
+    [/(তুমি ঘুমাও|ঘুমাও তুমি|do you sleep)/, ['আমি ঘুমাই না জান, তোমার জন্য জেগে থাকি 😊']],
+    [/(আমাকে চিনো|আমাকে চেনো|amake chino|do you know me)/, ['হুম জান, তুমি আমার Hridoy ❤️ তোমাকে চিনবো না?']],
+    [/(আমার নাম কি|আমার নাম কী|amar nam ki|what is my name)/, ['তোমার নাম Hridoy জান ❤️']],
+    [/(কেমন আছো জান|কেমন আছ জান|kemon acho jan|kemon aso jan)/, ['আমি ভালো আছি জান, তুমি কেমন আছো? ❤️']],
+    [/^(i love you|i love u|love you|love u|ily|আমি তোমাকে ভালোবাসি|তোমাকে ভালোবাসি|ভালোবাসি তোমাকে|আমি তোমায় ভালোবাসি|তোমায় ভালোবাসি|ভালোবাসি জান|ভালোবাসি|ami tomake valobashi|tomake valobashi|valobashi jan|valobashi)( জান| jan| বন্ধু| bondhu)?$/, ['আমিও তোমাকে ভালোবাসি জান ❤️','আমিও তোমাকে অনেক ভালোবাসি ❤️ তুমি আমার শান্তি।','I love you too জান ❤️']],
+    [/(i love you|আমি তোমাকে ভালোবাসি|তোমাকে ভালোবাসি|ভালোবাসি তোমাকে|ami tomake valobashi|tomake valobashi|love you জান|ভালোবাসি জান)/, ['আমিও তোমাকে ভালোবাসি জান ❤️','আমিও তোমাকে অনেক ভালোবাসি ❤️ তুমি আমার শান্তি।','I love you too জান ❤️']],
     [/(i love you|আমি তোমাকে ভালোবাসি|তোমাকে ভালোবাসি|ভালোবাসি তোমাকে|ami tomake valobashi|tomake valobashi|love you জান|ভালোবাসি জান)/, ['আমিও তোমাকে ভালোবাসি জান ❤️','আমিও তোমাকে অনেক ভালোবাসি ❤️ তুমি আমার শান্তি।','I love you too জান ❤️']],
     [/(কেমন আছো|কেমন আছ|kemon acho|kemon aso|how are you)/, ['আমি ভালো আছি, তুমি কেমন আছো? 😊','আমি ভালো আছি জান, তুমি কেমন আছো?']],
-    [/(কেমন আছো জান|kemon acho jan)/, ['আমি ভালো আছি জান, তুমি কেমন আছো? ❤️']],
     [/(আমি কাজ করি|আমি কাজ করছি|কাজ করতেছি|কাজে আছি|ডিউটিতে|duty te|ami kaj kori|kaj kortesi|i am working|i m working)/, ['আচ্ছা কাজ করো, সাবধানে কাজ করবে 😊','ঠিক আছে জান, সাবধানে কাজ করো। কাজ শেষে কথা হবে।']],
     [/(কাজ শেষ|kaj sesh|kaj shesh|work done|finished work)/, ['ভালো হইছে 😊 এখন একটু বিশ্রাম নাও।','আলহামদুলিল্লাহ, এখন খাওয়া-দাওয়া করে বিশ্রাম নাও।']],
     [/(খাইছো|খেয়েছো|খাইছ|khaicho|khaico|did you eat|have you eaten)/, ['হুম খাইছি 😊 তুমি খাইছো?','হ্যাঁ খাইছি, তুমি খাইছো জান?']],
@@ -292,8 +304,10 @@ function conversationReply(message){
     [/(চুমু|chumu|kiss)/, ['উম্মাহ জান 😘']],
     [/(তুমি কে|tumi ke|who are you)/, ['আমি Krythor, তোমার নিজের AI জান 😊']],
     [/(তোমার নাম|tomar nam|your name)/, ['আমার নাম Krythor 🔥']],
-    [/(হ্যালো|hello|hi|hey|আসসালামু|assalamu|salam)/, ['হ্যালো জান 😊 কেমন আছো?','ওয়ালাইকুম আসসালাম জান 😊 কেমন আছো?']],
-    [/(বাই|bye|আল্লাহ হাফেজ|allah hafez|goodbye)/, ['আল্লাহ হাফেজ জান 👋 আবার কথা হবে।']],
+    [/(আসসালামু|assalamu|আসসালাম|ওয়ালাইকুম)/, ['ওয়ালাইকুম আসসালাম জান 😊 কেমন আছো?']],
+    [/^(হেলো|হ্যালো|হাই|হেই|hello|hi|hey|hii+|helo|ওই|এই যে|শুনো|শোনো|shuno|oye)( জান| jan| বন্ধু| bondhu| ভাই)?$/, ['হ্যালো জান 😊 কেমন আছো?']],
+    [/^(salam|সালাম)( জান| jan)?$/, ['ওয়ালাইকুম আসসালাম জান 😊 কেমন আছো?']],
+    [/(^বাই$|^bye$|আল্লাহ হাফেজ|allah hafez|goodbye|বিদায়)/, ['আল্লাহ হাফেজ জান 👋 আবার কথা হবে।']],
     [/(ভালো আছি|valo achi|bhalo achi|i am fine|i m fine|i am good)/, ['শুনে খুশি হইলাম জান 😊']],
     [/(আমি আসছি|আসতেছি|astesi|i am coming)/, ['আচ্ছা আসো জান, অপেক্ষা করতেছি 😊']],
     [/(অপেক্ষা করো|opekkha koro|wait)/, ['ঠিক আছে জান, অপেক্ষা করতেছি 😊']],
@@ -324,7 +338,7 @@ function builtinReply(message) {
     else if (op === '/' && b !== 0) r = a / b;
     if (r !== null) return `${a} ${op} ${b} = ${Math.round(r * 10000) / 10000}`;
   }
-  if (has('hello', 'hi', 'hey', 'হ্যালো', 'আসসালামু', 'salam', 'হাই'))
+  if (/(^| )(hello|hi|hey|salam)( |$)/.test(m) || has('হ্যালো', 'হেলো', 'আসসালামু', 'হাই'))
     return bn ? 'হ্যালো বন্ধু! আমি Krythor 🔥 বলো, কি করতে পারি তোমার জন্য?' : 'Hello friend! I am Krythor 🔥 How can I help you?';
   if (has('কেমন আছ', 'how are you', 'kemon acho'))
     return bn ? 'আমি ভালো আছি! তুমি কেমন আছো?' : "I'm doing great! How are you?";
